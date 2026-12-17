@@ -24,15 +24,19 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.PI
+import kotlin.random.Random
 import kotlin.math.atan
 import kotlin.math.cos
+import kotlin.math.atan2
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sinh
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 /** Web Mercator, in units of the whole world = 1. */
@@ -119,24 +123,176 @@ fun darkMapFilter(): ColorFilter {
     return ColorMatrixColorFilter(m)
 }
 
+/** How one forecast value is drawn on the map. */
+class GridStyle(
+    val key: String,
+    val color: (Float) -> Int,
+    val label: ((Float) -> String)? = null,
+    val particles: Boolean = false,
+    /** A second field drawn under the first, such as clouds under rain. */
+    val under: GridStyle? = null,
+)
+
+object MapColors {
+    /** True when the map under the weather is light; some colours change to stay visible. */
+    var light = true
+
+    private fun a(c: Int, alpha: Int) = (c and 0x00FFFFFF) or (alpha shl 24)
+
+    fun temp(t: Float) = if (t.isNaN()) 0 else a(Palette.temp(t.toDouble()), 0x99)
+
+    private val wStops = floatArrayOf(0f, 10f, 20f, 35f, 50f, 70f, 100f)
+    private val wCols = intArrayOf(
+        0x30365CA8, 0x7032A0C8, 0x8C3CC29A.toInt(), 0x9CE6D84A.toInt(),
+        0xAAF59B33.toInt(), 0xB4E2463A.toInt(), 0xBEB43CC8.toInt(),
+    )
+    fun wind(kmh: Float) = if (kmh.isNaN()) 0 else Palette.ramp(kmh, wStops, wCols)
+
+    fun cloud(pct: Float): Int {
+        if (pct.isNaN() || pct < 5f) return 0
+        return if (light) ((pct.coerceAtMost(100f) * 1.5f).toInt() shl 24) or 0x5A6678
+        else ((pct.coerceAtMost(100f) * 1.9f).toInt() shl 24) or 0xDCE3EC
+    }
+
+    /** Fainter clouds, drawn under the rain. */
+    fun cloudUnder(pct: Float): Int {
+        val c = cloud(pct)
+        return (((c ushr 24) * 45 / 100) shl 24) or (c and 0x00FFFFFF)
+    }
+
+    // Rain in mm per hour: pale blue for a drizzle, through violet and red, to yellow for a downpour.
+    private val rStops = floatArrayOf(0.1f, 0.4f, 1.2f, 3f, 7f, 15f, 35f)
+    private val rCols = intArrayOf(
+        0x7096C8F0, 0xB04A86E0.toInt(), 0xC86A4FD0.toInt(), 0xD8C040B0.toInt(),
+        0xE6F04A5A.toInt(), 0xF0FF8C2A.toInt(), 0xF5FFE14A.toInt(),
+    )
+    fun rain(v: Float) = if (v.isNaN() || v < 0.1f) 0 else Palette.ramp(v, rStops, rCols)
+
+    private val uStops = floatArrayOf(0.5f, 3f, 6f, 8f, 11f)
+    private val uCols = intArrayOf(
+        0x803EA72D.toInt(), 0x99FFF300.toInt(), 0xA6F18B00.toInt(), 0xB0E53210.toInt(), 0xB8B567A4.toInt(),
+    )
+    fun uv(i: Float) = if (i.isNaN() || i < 0.5f) 0 else Palette.ramp(i, uStops, uCols)
+
+    private val pStops = floatArrayOf(985f, 1000f, 1013f, 1025f, 1040f)
+    private val pCols = intArrayOf(
+        0xA03A3FB0.toInt(), 0x8C3A8FD8.toInt(), 0x50E6EEF5, 0x8CF0A040.toInt(), 0xA0D04030.toInt(),
+    )
+    private val sStops = floatArrayOf(0.1f, 0.5f, 2f, 5f, 12f)
+    private val sCols = intArrayOf(
+        0x60D8E6FF, 0x9CC8D8FF.toInt(), 0xB4E6B4FF.toInt(), 0xC8F08CE6.toInt(), 0xDCFFFFFF.toInt(),
+    )
+    /** Rain in mm per hour, with snow given as a negative value. */
+    fun precip(v: Float): Int = when {
+        v.isNaN() -> 0
+        v < 0f -> if (-v < 0.1f) 0 else Palette.ramp(-v, sStops, sCols)
+        else -> rain(v)
+    }
+
+    // US air quality index, in the usual bands.
+    private val aStops = floatArrayOf(0f, 50f, 100f, 150f, 200f, 300f)
+    private val aCols = intArrayOf(
+        0x5000E400, 0x80FFFF00.toInt(), 0x99FF7E00.toInt(), 0xA6FF0000.toInt(), 0xB08F3F97.toInt(), 0xBE7E0023.toInt(),
+    )
+    fun aqi(v: Float) = if (v.isNaN()) 0 else Palette.ramp(v, aStops, aCols)
+
+    // Dust near the ground, in micrograms per cubic metre.
+    private val dStops = floatArrayOf(20f, 50f, 100f, 250f, 600f, 1500f)
+    private val dCols = intArrayOf(
+        0x30E8C890, 0x70E0B070, 0x99D89A50.toInt(), 0xB0C87D3C.toInt(), 0xC4A85A28.toInt(), 0xD27A3A1A.toInt(),
+    )
+    fun dust(v: Float) = if (v.isNaN() || v < 20f) 0 else Palette.ramp(v, dStops, dCols)
+
+    fun pressure(h: Float) = if (h.isNaN()) 0 else Palette.ramp(h, pStops, pCols)
+}
+
+/** A pale grey version of the OpenStreetMap picture, so the weather colours stand out on it. */
+fun lightMapFilter(): ColorFilter {
+    val m = ColorMatrix()
+    m.setSaturation(0.12f)
+    m.postConcat(ColorMatrix(floatArrayOf(
+        0.80f, 0f, 0f, 0f, 38f,
+        0f, 0.80f, 0f, 0f, 38f,
+        0f, 0f, 0.80f, 0f, 42f,
+        0f, 0f, 0f, 1f, 0f,
+    )))
+    return ColorMatrixColorFilter(m)
+}
+
+/**
+ * Turns a grey infrared satellite picture (cold cloud tops bright, warm ground dark) into
+ * clouds only: one colour whose strength follows the brightness, with clear ground see-through.
+ */
+fun cloudFilter(light: Boolean): ColorFilter {
+    val r = if (light) 70f else 240f
+    val g = if (light) 84f else 244f
+    val b = if (light) 106f else 250f
+    return ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+        0f, 0f, 0f, 0f, r,
+        0f, 0f, 0f, 0f, g,
+        0f, 0f, 0f, 0f, b,
+        0.75f, 0.75f, 0.75f, 0f, -230f,
+    )))
+}
+
 /** Forecast values on a grid over part of the map, hour by hour. */
 class Grid(
     val nx: Int, val ny: Int, val lons: DoubleArray, val lats: DoubleArray,
-    val ys: DoubleArray, val times: LongArray, val temp: Array<FloatArray>, val rain: Array<FloatArray>,
+    val ys: DoubleArray, val times: LongArray, val fields: Map<String, Array<FloatArray>>,
     val fetched: Long,
 ) {
     fun covers(lon0: Double, lat0: Double, lon1: Double, lat1: Double) =
         lon0 >= lons.first() && lon1 <= lons.last() && lat0 >= lats.last() && lat1 <= lats.first()
 
-    fun value(field: Array<FloatArray>, pos: Float, i: Int, j: Int): Float {
+    fun value(key: String, pos: Float, i: Int, j: Int): Float {
+        val field = fields[key] ?: return Float.NaN
         val a = floor(pos).toInt().coerceIn(0, times.size - 1)
         val b = min(a + 1, times.size - 1)
-        val f = pos - a
+        val f = (pos - a).coerceIn(0f, 1f)
         val k = j * nx + i
         return field[a][k] + (field[b][k] - field[a][k]) * f
     }
 
+    /** All values of one field at one moment. */
+    fun frame(key: String, pos: Float) = FloatArray(nx * ny) { k -> value(key, pos, k % nx, k / nx) }
+
+    /** Grid position (fractional column and row) of a point given in map units, or null outside. */
+    fun cell(mx: Double, my: Double): FloatArray? {
+        val fx = (mx - Merc.x(lons.first())) / (Merc.x(lons.last()) - Merc.x(lons.first())) * (nx - 1)
+        val fy = (my - ys.first()) / (ys.last() - ys.first()) * (ny - 1)
+        if (fx < 0 || fy < 0 || fx > nx - 1 || fy > ny - 1) return null
+        return floatArrayOf(fx.toFloat(), fy.toFloat())
+    }
+
+    fun sample(v: FloatArray, fx: Float, fy: Float): Float {
+        val i = min(fx.toInt(), nx - 2); val j = min(fy.toInt(), ny - 2)
+        val tx = fx - i; val ty = fy - j
+        val a = v[j * nx + i]; val b = v[j * nx + i + 1]
+        val c = v[(j + 1) * nx + i]; val d = v[(j + 1) * nx + i + 1]
+        return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
+    }
+
+    /** One value at a place and moment, or NaN outside the grid. */
+    fun at(key: String, pos: Float, lon: Double, lat: Double): Float {
+        val c = cell(Merc.x(lon), Merc.y(lat)) ?: return Float.NaN
+        return sample(frame(key, pos), c[0], c[1])
+    }
+
     companion object {
+        /** Open-Meteo hourly variable for each field. Wind direction is turned into u and v. */
+        private val VARS = linkedMapOf(
+            "temp" to "temperature_2m",
+            "feel" to "apparent_temperature",
+            "rain" to "precipitation",
+            "wind" to "wind_speed_10m",
+            "dir" to "wind_direction_10m",
+            "cloud" to "cloud_cover",
+            "dew" to "dew_point_2m",
+            "uv" to "uv_index",
+            "pres" to "pressure_msl",
+            "snow" to "snowfall",
+        )
+
         /** Rows evenly spaced on the map (not in latitude), so the picture lines up with it. */
         fun fetch(lon0: Double, lat0: Double, lon1: Double, lat1: Double, nx: Int, ny: Int): Grid {
             val lons = DoubleArray(nx) { lon0 + (lon1 - lon0) * it / (nx - 1) }
@@ -151,25 +307,79 @@ class Grid(
             }
             val raw = Net.text(
                 "https://api.open-meteo.com/v1/forecast?latitude=$la&longitude=$lo" +
-                    "&hourly=temperature_2m,precipitation&forecast_hours=48&timezone=GMT&timeformat=unixtime",
-                40000,
+                    "&hourly=" + VARS.values.joinToString(",") +
+                    "&forecast_hours=48&timezone=GMT&timeformat=unixtime&wind_speed_unit=kmh",
+                45000,
             )
             val arr: JSONArray = if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONArray().put(JSONObject(raw))
             val first = arr.getJSONObject(0).getJSONObject("hourly").getJSONArray("time")
             val nt = first.length()
             val times = LongArray(nt) { first.getLong(it) }
-            val temp = Array(nt) { FloatArray(nx * ny) }
-            val rain = Array(nt) { FloatArray(nx * ny) }
-            for (k in 0 until min(arr.length(), nx * ny)) {
+            val n = nx * ny
+            val fields = HashMap<String, Array<FloatArray>>()
+            for (key in VARS.keys) fields[key] = Array(nt) { FloatArray(n) { Float.NaN } }
+            for (k in 0 until min(arr.length(), n)) {
                 val h = arr.getJSONObject(k).getJSONObject("hourly")
-                val t = h.getJSONArray("temperature_2m")
-                val p = h.getJSONArray("precipitation")
-                for (s in 0 until nt) {
-                    temp[s][k] = if (t.isNull(s)) Float.NaN else t.getDouble(s).toFloat()
-                    rain[s][k] = if (p.isNull(s)) 0f else p.getDouble(s).toFloat()
+                for ((key, name) in VARS) {
+                    val a = h.optJSONArray(name) ?: continue
+                    val f = fields[key]!!
+                    for (s in 0 until min(nt, a.length())) f[s][k] = if (a.isNull(s)) Float.NaN else a.getDouble(s).toFloat()
                 }
             }
-            return Grid(nx, ny, lons, lats, ys, times, temp, rain, System.currentTimeMillis())
+            for (s in 0 until nt) for (k in 0 until n) {
+                val r = fields["rain"]!![s]; if (r[k].isNaN()) r[k] = 0f
+            }
+            // Wind blowing towards: east (u) and north (v), in km/h.
+            val u = Array(nt) { FloatArray(n) }
+            val v = Array(nt) { FloatArray(n) }
+            for (s in 0 until nt) for (k in 0 until n) {
+                val sp = fields["wind"]!![s][k]; val d = fields["dir"]!![s][k]
+                if (sp.isNaN() || d.isNaN()) continue
+                val r = Math.toRadians(d.toDouble())
+                u[s][k] = (-sp * sin(r)).toFloat()
+                v[s][k] = (-sp * cos(r)).toFloat()
+            }
+            fields["u"] = u; fields["v"] = v
+            // Precipitation with snow as negative values, so one picture can colour them apart.
+            // Open-Meteo: 7 cm of snow is about 10 mm of water.
+            val precip = Array(nt) { s ->
+                FloatArray(n) { k ->
+                    val p = fields["rain"]!![s][k]
+                    val sn = fields["snow"]!![s][k].let { if (it.isNaN()) 0f else it * 10f / 7f }
+                    if (sn > 0.05f && sn >= p * 0.5f) -p.coerceAtLeast(sn) else p
+                }
+            }
+            fields["precip"] = precip
+            try {
+                airQuality(la.toString(), lo.toString(), times, n, fields)
+            } catch (e: Exception) {
+                // The map still works without it.
+            }
+            return Grid(nx, ny, lons, lats, ys, times, fields, System.currentTimeMillis())
+        }
+
+        private fun airQuality(la: String, lo: String, times: LongArray, n: Int, fields: HashMap<String, Array<FloatArray>>) {
+            val raw = Net.text(
+                "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=$la&longitude=$lo" +
+                    "&hourly=us_aqi,dust&forecast_hours=48&timezone=GMT&timeformat=unixtime",
+                45000,
+            )
+            val arr: JSONArray = if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONArray().put(JSONObject(raw))
+            val aqi = Array(times.size) { FloatArray(n) { Float.NaN } }
+            val dust = Array(times.size) { FloatArray(n) { Float.NaN } }
+            for (k in 0 until min(arr.length(), n)) {
+                val h = arr.getJSONObject(k).getJSONObject("hourly")
+                val t = h.getJSONArray("time")
+                val a = h.optJSONArray("us_aqi"); val d = h.optJSONArray("dust")
+                for (s in 0 until t.length()) {
+                    // Line the hours up by time, since the two services may start at different hours.
+                    val idx = times.indexOf(t.getLong(s))
+                    if (idx < 0) continue
+                    if (a != null && !a.isNull(s)) aqi[idx][k] = a.getDouble(s).toFloat()
+                    if (d != null && !d.isNull(s)) dust[idx][k] = d.getDouble(s).toFloat()
+                }
+            }
+            fields["aqi"] = aqi; fields["dust"] = dust
         }
     }
 }
@@ -186,18 +396,26 @@ class MapView(ctx: Context) : View(ctx) {
     var base: TileLayer? = null
     var labels: TileLayer? = null
     var overlay: TileLayer? = null
+    /** The next picture, faded in over [overlay] by [blend], so the loop plays smoothly. */
+    var overlayB: TileLayer? = null
+    var blend = 0f
     var overlayAlpha = 200
 
-    /** 1 = forecast rain, 2 = forecast temperature, else none. */
-    var gridMode = 0
+    /** The forecast field drawn over the map, or null for none. */
+    var style: GridStyle? = null
+        set(v) { field = v; resetParticles() }
     var grid: Grid? = null
+        set(v) { field = v; resetParticles() }
     var gridPos = 0f
     var onMoved: () -> Unit = {}
+    var onTap: (lon: Double, lat: Double) -> Unit = { _, _ -> }
+    /** A point the user tapped, shown with a ring. */
+    var pin: DoubleArray? = null
 
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var gridBmp: Bitmap? = null
-    private var gridPx: IntArray? = null
+    private val gridBmp = arrayOfNulls<Bitmap>(2)
+    private val gridPx = arrayOfNulls<IntArray>(2)
 
     init {
         cache.onLoaded = { invalidate() }
@@ -227,6 +445,13 @@ class MapView(ctx: Context) : View(ctx) {
             invalidate()
             return true
         }
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            val lo = lonAt(e.x); val la = latAt(e.y)
+            pin = doubleArrayOf(lo, la)
+            onTap(lo, la)
+            invalidate()
+            return true
+        }
         override fun onDoubleTap(e: MotionEvent): Boolean {
             zoomAt(zoom + 1, e.x, e.y)
             return true
@@ -241,6 +466,7 @@ class MapView(ctx: Context) : View(ctx) {
         val w = world()
         lon = Merc.lon(Merc.x(flon) - (fx - width / 2.0) / w)
         lat = Merc.lat((Merc.y(flat) - (fy - height / 2.0) / w).coerceIn(0.02, 0.98))
+        resetParticles()
         invalidate()
     }
 
@@ -252,17 +478,26 @@ class MapView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        c.drawColor(0xFF0E1422.toInt())
+        c.drawColor(if (MapColors.light) 0xFFD8DBDF.toInt() else 0xFF0E1422.toInt())
         base?.let { drawLayer(c, it, 255) }
-        overlay?.let { drawLayer(c, it, overlayAlpha) }
-        if (gridMode == 1 || gridMode == 2) drawGrid(c)
+        overlay?.let { drawLayer(c, it, if (overlayB == null) overlayAlpha else (overlayAlpha * (1 - blend)).roundToInt()) }
+        overlayB?.let { if (blend > 0.01f) drawLayer(c, it, (overlayAlpha * blend).roundToInt()) }
+        style?.under?.let { drawGrid(c, it, 0) }
+        style?.let { drawGrid(c, it, 1) }
         labels?.let { drawLayer(c, it, 255) }
+        if (style?.particles == true) drawParticles(c)
         marker?.let {
             val x = toScreenX(it.lon); val y = toScreenY(it.lat)
             text.style = Paint.Style.FILL; text.color = 0xFFFFFFFF.toInt()
             c.drawCircle(x, y, dp(8f), text)
             text.color = 0xFF2F7CF6.toInt()
             c.drawCircle(x, y, dp(5.5f), text)
+        }
+        pin?.let {
+            val x = toScreenX(it[0]); val y = toScreenY(it[1])
+            text.style = Paint.Style.STROKE; text.strokeWidth = dp(2.5f); text.color = 0xFFFFFFFF.toInt()
+            c.drawCircle(x, y, dp(9f), text)
+            text.style = Paint.Style.FILL
         }
     }
 
@@ -310,50 +545,105 @@ class MapView(ctx: Context) : View(ctx) {
         paint.colorFilter = null
     }
 
-    private fun drawGrid(c: Canvas) {
+    private fun drawGrid(c: Canvas, st: GridStyle, slot: Int) {
         val g = grid ?: return
         val scale = 10
         val bw = (g.nx - 1) * scale + 1
         val bh = (g.ny - 1) * scale + 1
-        val old = gridBmp
+        val old = gridBmp[slot]
         val bmp = if (old == null || old.width != bw || old.height != bh) {
-            gridPx = IntArray(bw * bh)
-            Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { gridBmp = it }
+            gridPx[slot] = IntArray(bw * bh)
+            Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { gridBmp[slot] = it }
         } else old
-        val px = gridPx!!
-        val field = if (gridMode == 1) g.rain else g.temp
-        // Values for this moment at each grid point.
-        val v = FloatArray(g.nx * g.ny) { k -> g.value(field, gridPos, k % g.nx, k / g.nx) }
+        val px = gridPx[slot]!!
+        val v = g.frame(st.key, gridPos)
         for (y in 0 until bh) {
             val fy = y.toFloat() / scale
-            val j = min(fy.toInt(), g.ny - 2); val ty = fy - j
             for (x in 0 until bw) {
-                val fx = x.toFloat() / scale
-                val i = min(fx.toInt(), g.nx - 2); val tx = fx - i
-                val a = v[j * g.nx + i]; val b = v[j * g.nx + i + 1]
-                val cc = v[(j + 1) * g.nx + i]; val d = v[(j + 1) * g.nx + i + 1]
-                val value = (a * (1 - tx) + b * tx) * (1 - ty) + (cc * (1 - tx) + d * tx) * ty
-                px[y * bw + x] = if (gridMode == 1) Palette.rain(value) else if (value.isNaN()) 0 else (Palette.temp(value.toDouble()) and 0x00FFFFFF) or (0x99 shl 24)
+                px[y * bw + x] = st.color(g.sample(v, x.toFloat() / scale, fy))
             }
         }
         bmp.setPixels(px, 0, bw, 0, 0, bw, bh)
         dst.set(toScreenX(g.lons.first()), toScreenY(g.lats.first()), toScreenX(g.lons.last()), toScreenY(g.lats.last()))
         c.drawBitmap(bmp, null, dst, paint)
-        if (gridMode == 2) {
-            // Temperatures at every other point, where there is room.
-            text.textSize = dp(13f); text.typeface = Typeface.DEFAULT_BOLD; text.textAlign = Paint.Align.CENTER
-            val stepX = (dst.width() / (g.nx - 1)).let { if (it < dp(44f)) 2 else 1 }
-            val stepY = (dst.height() / (g.ny - 1)).let { if (it < dp(36f)) 2 else 1 }
-            for (j in 1 until g.ny - 1 step stepY) for (i in 1 until g.nx - 1 step stepX) {
-                val t = v[j * g.nx + i]
-                if (t.isNaN()) continue
-                val sx = toScreenX(g.lons[i]); val sy = toScreenY(g.lats[j])
-                if (sx < 0 || sy < 0 || sx > width || sy > height) continue
-                text.color = 0xCC000000.toInt()
-                c.drawText("${t.roundToInt()}°", sx + dp(1f), sy + dp(5f), text)
-                text.color = 0xFFFFFFFF.toInt()
-                c.drawText("${t.roundToInt()}°", sx, sy + dp(4f), text)
+        val label = st.label ?: return
+        // Values at every other point, where there is room.
+        text.textSize = dp(13f); text.typeface = Typeface.DEFAULT_BOLD; text.textAlign = Paint.Align.CENTER
+        val stepX = (dst.width() / (g.nx - 1)).let { if (it < dp(48f)) 2 else 1 }
+        val stepY = (dst.height() / (g.ny - 1)).let { if (it < dp(36f)) 2 else 1 }
+        for (j in 1 until g.ny - 1 step stepY) for (i in 1 until g.nx - 1 step stepX) {
+            val t = v[j * g.nx + i]
+            if (t.isNaN()) continue
+            val sx = toScreenX(g.lons[i]); val sy = toScreenY(g.lats[j])
+            if (sx < 0 || sy < 0 || sx > width || sy > height) continue
+            val s = label(t)
+            text.color = 0xCC000000.toInt()
+            c.drawText(s, sx + dp(1f), sy + dp(5f), text)
+            text.color = 0xFFFFFFFF.toInt()
+            c.drawText(s, sx, sy + dp(4f), text)
+        }
+    }
+
+    // Wind: short white lines that drift with the wind, in map units so they move with the map.
+    private val trail = 7
+    private var px = DoubleArray(0)
+    private var py = DoubleArray(0)
+    private var hist = FloatArray(0)
+    private var age = IntArray(0)
+    private var lines = FloatArray(0)
+    private val windPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xD8FFFFFF.toInt(); strokeCap = Paint.Cap.ROUND
+    }
+
+    private fun resetParticles() { px = DoubleArray(0) }
+
+    private fun spawn(k: Int) {
+        val w = world()
+        px[k] = Merc.x(lon) + (Random.nextDouble() * width - width / 2.0) / w
+        py[k] = Merc.y(lat) + (Random.nextDouble() * height - height / 2.0) / w
+        age[k] = Random.nextInt(0, 80)
+        val sx = (width / 2.0 + (px[k] - Merc.x(lon)) * w).toFloat()
+        val sy = (height / 2.0 + (py[k] - Merc.y(lat)) * w).toFloat()
+        for (h in 0 until trail) { hist[(k * trail + h) * 2] = sx; hist[(k * trail + h) * 2 + 1] = sy }
+    }
+
+    private fun drawParticles(c: Canvas) {
+        val g = grid ?: return
+        if (width == 0) return
+        val count = (width.toLong() * height / (dp(22f) * dp(22f))).toInt().coerceIn(200, 1600)
+        if (px.size != count) {
+            px = DoubleArray(count); py = DoubleArray(count); age = IntArray(count)
+            hist = FloatArray(count * trail * 2); lines = FloatArray(count * (trail - 1) * 4)
+            for (k in 0 until count) spawn(k)
+        }
+        val u = g.frame("u", gridPos); val v = g.frame("v", gridPos)
+        val w = world()
+        val cx = Merc.x(lon); val cy = Merc.y(lat)
+        // Screen pixels per frame for each km/h of wind.
+        val speed = dp(0.035f)
+        var n = 0
+        for (k in 0 until count) {
+            val cell = g.cell(px[k], py[k])
+            age[k]++
+            if (cell == null || age[k] > 110) { spawn(k); continue }
+            val du = g.sample(u, cell[0], cell[1]); val dv = g.sample(v, cell[0], cell[1])
+            if (du.isNaN() || dv.isNaN()) { spawn(k); continue }
+            px[k] += du * speed / w
+            py[k] -= dv * speed / w
+            val sx = (width / 2.0 + (px[k] - cx) * w).toFloat()
+            val sy = (height / 2.0 + (py[k] - cy) * w).toFloat()
+            if (sx < -20 || sy < -20 || sx > width + 20 || sy > height + 20) { spawn(k); continue }
+            val b = k * trail * 2
+            System.arraycopy(hist, b + 2, hist, b, (trail - 1) * 2)
+            hist[b + (trail - 1) * 2] = sx; hist[b + (trail - 1) * 2 + 1] = sy
+            for (h in 0 until trail - 1) {
+                lines[n++] = hist[b + h * 2]; lines[n++] = hist[b + h * 2 + 1]
+                lines[n++] = hist[b + h * 2 + 2]; lines[n++] = hist[b + h * 2 + 3]
             }
         }
+        windPaint.strokeWidth = dp(1.4f)
+        windPaint.color = if (MapColors.light) 0xCC1C2A44.toInt() else 0xD8FFFFFF.toInt()
+        c.drawLines(lines, 0, n, windPaint)
+        postInvalidateOnAnimation()
     }
 }

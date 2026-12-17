@@ -271,8 +271,13 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putLong("lastAlert", v).apply()
 
     var mapLayer: Int
-        get() = sp.getInt("mapLayer", 0)
-        set(v) = sp.edit().putInt("mapLayer", v).apply()
+        get() = sp.getInt("mapLayer2", 2)
+        set(v) = sp.edit().putInt("mapLayer2", v).apply()
+
+    /** Light map under the weather (the default), or dark. */
+    var mapLight: Boolean
+        get() = sp.getBoolean("mapLight", true)
+        set(v) = sp.edit().putBoolean("mapLight", v).apply()
 
     /** Optional free key from CARTO for a sharper dark map. */
     var cartoKey: String
