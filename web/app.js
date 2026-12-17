@@ -561,12 +561,12 @@ function historyDialog() {
     d.querySelectorAll('.list button').forEach(b => b.onclick = () => { d.close(); showCheck(checks[+b.dataset.i]); });
     if (!checks.length) return;
     $('hShare').onclick = async () => {
-      // Only when he presses Share: the phone's own share sheet, or a copy he can paste.
+      // Only on a press of Share: the phone's own share sheet, or a copy to paste.
       const text = S.appName + ' · ' + S.history + '\n' + checks.map(checkLine).join('\n');
       try {
         if (navigator.share) await navigator.share({ title: S.history, text });
         else { await navigator.clipboard.writeText(text); $('hShare').textContent = S.copied; }
-      } catch (e) { /* He closed the share sheet. */ }
+      } catch (e) { /* The share sheet was closed. */ }
     };
     $('hClear').onclick = () => { if (confirm(S.clearSure)) { checks = []; store.set('checks', checks); historyDialog(); } };
   });

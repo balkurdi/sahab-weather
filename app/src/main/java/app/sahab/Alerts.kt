@@ -86,7 +86,7 @@ object Alerts {
         if (ahead[first].t - now > 3600) return
         if (System.currentTimeMillis() - prefs.lastAlert < 3 * 3600_000L) return
         val sentence = Summary.nextHours(f.current, f.quarters, now).first
-        notify(ctx, "مطر قريب في ${place.name}", sentence)
+        notify(ctx, L.t("مطر قريب في ${place.name}", "Rain soon in ${place.name}"), sentence)
         prefs.lastAlert = System.currentTimeMillis()
     }
 
@@ -95,7 +95,7 @@ object Alerts {
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "تنبيه المطر", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, L.t("تنبيه المطر", "Rain alerts"), NotificationManager.IMPORTANCE_DEFAULT))
         val pi = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -156,8 +156,10 @@ object Widgets {
         c.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 22 * s, 22 * s, p)
         p.shader = null
         val pad = 14 * s
-        val right = w - pad
-        p.textAlign = Paint.Align.RIGHT
+        // "right" is where text starts: the right edge in Arabic, the left edge in English.
+        val right = if (L.en) pad else w - pad
+        val sign = if (L.en) -1 else 1
+        p.textAlign = if (L.en) Paint.Align.LEFT else Paint.Align.RIGHT
         p.color = Palette.TEXT
         p.textSize = 14 * s
         p.typeface = Typeface.DEFAULT_BOLD
@@ -165,7 +167,7 @@ object Widgets {
         p.typeface = Typeface.DEFAULT
         if (f == null) {
             p.color = Palette.DIM
-            c.drawText("افتح البرنامج لتحميل الطقس", right, pad + 40 * s, p)
+            c.drawText(L.t("افتح البرنامج لتحميل الطقس", "Open the app to load the weather"), right, pad + 40 * s, p)
             return bmp
         }
         val cur = f.current
@@ -175,11 +177,11 @@ object Widgets {
         val tw = p.measureText(Fmt.temp(cur.temp))
         p.textSize = 13 * s
         p.color = Palette.DIM
-        c.drawText(Wmo.text(cur.code), right - tw - 10 * s, pad + 40 * s, p)
+        c.drawText(Wmo.text(cur.code), right - sign * (tw + 10 * s), pad + 40 * s, p)
         val d0 = f.days.firstOrNull()
-        if (d0 != null) c.drawText("↑ " + Fmt.temp(d0.max) + "  ↓ " + Fmt.temp(d0.min), right - tw - 10 * s, pad + 58 * s, p)
+        if (d0 != null) c.drawText("↑ " + Fmt.temp(d0.max) + "  ↓ " + Fmt.temp(d0.min), right - sign * (tw + 10 * s), pad + 58 * s, p)
         val iconSize = min(64 * s, h * 0.5f)
-        Icons.draw(c, Wmo.kind(cur.code), cur.isDay, pad + iconSize / 2, pad + iconSize / 2 + 4 * s, iconSize)
+        Icons.draw(c, Wmo.kind(cur.code), cur.isDay, if (L.en) w - pad - iconSize / 2 else pad + iconSize / 2, pad + iconSize / 2 + 4 * s, iconSize)
         var y = pad + 82 * s
         if (y < h - 8 * s) {
             p.color = Palette.TEXT
@@ -193,7 +195,7 @@ object Widgets {
         if (y + 56 * s < h && hours.isNotEmpty()) {
             val colW = (w - 2 * pad) / hours.size
             hours.forEachIndexed { i, hr ->
-                val cx = right - colW * (i + 0.5f)
+                val cx = right - sign * colW * (i + 0.5f)
                 p.textAlign = Paint.Align.CENTER
                 p.color = Palette.DIM; p.textSize = 11 * s
                 c.drawText(Fmt.hour(hr.t, f.tz), cx, y + 12 * s, p)

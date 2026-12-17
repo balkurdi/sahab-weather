@@ -32,8 +32,8 @@ object Net {
     fun text(url: String, timeout: Int = 20000): String = String(get(url, timeout), Charsets.UTF_8)
 }
 
-/** Arabic words with Western digits, to match the numbers drawn on the screen. */
-val AR: Locale = Locale.forLanguageTag("ar-u-nu-latn")
+/** Words in the chosen language, with Western digits to match the numbers drawn on the screen. */
+val AR: Locale get() = L.loc
 
 class Current(
     val t: Long, val temp: Double, val feels: Double, val humidity: Int, val isDay: Boolean,
@@ -51,6 +51,7 @@ class Hour(
 class Day(
     val t: Long, val code: Int, val max: Double, val min: Double, val precip: Double, val prob: Int,
     val sunrise: Long, val sunset: Long, val uv: Double, val wind: Double,
+    val feelMax: Double = Double.NaN, val feelMin: Double = Double.NaN, val snow: Double = 0.0, val gust: Double = Double.NaN,
 )
 
 class Forecast(
@@ -80,7 +81,8 @@ object Weather {
             "&hourly=temperature_2m,apparent_temperature,precipitation,precipitation_probability," +
             "weather_code,cloud_cover,wind_speed_10m,uv_index,is_day&forecast_hours=48&past_hours=1" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum," +
-            "precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max" +
+            "precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max," +
+            "apparent_temperature_max,apparent_temperature_min,snowfall_sum,wind_gusts_10m_max" +
             "&forecast_days=10&timezone=auto&timeformat=unixtime&wind_speed_unit=kmh"
 
     fun fmt(v: Double) = String.format(Locale.US, "%.4f", v)
@@ -151,6 +153,10 @@ object Weather {
                         d.getJSONArray("precipitation_probability_max").n(i),
                         d.getJSONArray("sunrise").optLong(i), d.getJSONArray("sunset").optLong(i),
                         d.getJSONArray("uv_index_max").d(i), d.getJSONArray("wind_speed_10m_max").d(i),
+                        d.optJSONArray("apparent_temperature_max")?.d(i) ?: Double.NaN,
+                        d.optJSONArray("apparent_temperature_min")?.d(i) ?: Double.NaN,
+                        d.optJSONArray("snowfall_sum")?.d(i)?.let { if (it.isNaN()) 0.0 else it } ?: 0.0,
+                        d.optJSONArray("wind_gusts_10m_max")?.d(i) ?: Double.NaN,
                     )
                 )
             }
@@ -193,14 +199,14 @@ object Geo {
     fun search(q: String): List<Hit> {
         val raw = Net.text(
             "https://geocoding-api.open-meteo.com/v1/search?name=" +
-                URLEncoder.encode(q.trim(), "UTF-8") + "&count=15&language=ar&format=json"
+                URLEncoder.encode(q.trim(), "UTF-8") + "&count=15&language=" + (if (L.en) "en" else "ar") + "&format=json"
         )
         val arr = JSONObject(raw).optJSONArray("results") ?: return emptyList()
         val out = ArrayList<Hit>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             val detail = listOf(o.optString("admin1"), o.optString("country"))
-                .filter { it.isNotBlank() }.joinToString("، ")
+                .filter { it.isNotBlank() }.joinToString(L.sep)
             out.add(Hit(o.optString("name"), detail, o.getDouble("latitude"), o.getDouble("longitude")))
         }
         return out
@@ -211,14 +217,40 @@ class Place(val name: String, val lat: Double, val lon: Double, val gps: Boolean
     fun json(): JSONObject = JSONObject().put("name", name).put("lat", lat).put("lon", lon).put("gps", gps)
 
     companion object {
-        fun from(o: JSONObject) = Place(o.getString("name"), o.getDouble("lat"), o.getDouble("lon"), o.optBoolean("gps"))
-        val AMMAN = Place("عمّان", 31.9539, 35.9106)
+        fun from(o: JSONObject): Place {
+            val p = Place(o.getString("name"), o.getDouble("lat"), o.getDouble("lon"), o.optBoolean("gps"))
+            // Amman, added by the app, takes the name in the chosen language.
+            return if (!p.gps && p.lat == 31.9539 && p.lon == 35.9106) AMMAN else p
+        }
+        val AMMAN get() = Place(L.t("عمّان", "Amman"), 31.9539, 35.9106)
     }
 }
 
 /** Saved places and settings. The first place is always "my location". */
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("sahab", Context.MODE_PRIVATE)
+
+    init { L.init(sp) }
+
+    var lang: String
+        get() = if (L.en) "en" else "ar"
+        set(v) { sp.edit().putString("lang", v).remove("gpsName").apply(); L.en = v == "en" }
+
+    /** Every time the weather was checked: where, on which phone, and when. Newest first. */
+    var checks: MutableList<Check>
+        get() {
+            val out = ArrayList<Check>()
+            try {
+                val a = JSONArray(sp.getString("checks", "[]"))
+                for (i in 0 until a.length()) out.add(Check.from(a.getJSONObject(i)))
+            } catch (e: Exception) { }
+            return out
+        }
+        set(v) {
+            val a = JSONArray()
+            v.take(500).forEach { a.put(it.json()) }
+            sp.edit().putString("checks", a.toString()).apply()
+        }
 
     var places: MutableList<Place>
         get() {
@@ -241,7 +273,7 @@ class Prefs(ctx: Context) {
     /** Last position found by the phone, kept for the "my location" place. */
     var gpsPlace: Place
         get() = Place(
-            sp.getString("gpsName", "موقعي الحالي")!!,
+            sp.getString("gpsName", null) ?: L.t("موقعي الحالي", "My location"),
             sp.getFloat("gpsLat", Place.AMMAN.lat.toFloat()).toDouble(),
             sp.getFloat("gpsLon", Place.AMMAN.lon.toFloat()).toDouble(), true,
         )
@@ -287,4 +319,20 @@ class Prefs(ctx: Context) {
     var askedPerms: Boolean
         get() = sp.getBoolean("askedPerms", false)
         set(v) = sp.edit().putBoolean("askedPerms", v).apply()
+}
+
+/** One weather check, kept on the phone only. */
+class Check(
+    val t: Long, val name: String, val lat: Double, val lon: Double, val gps: Boolean,
+    val acc: Float, val device: String, val temp: Double, val code: Int,
+) {
+    fun json(): JSONObject = JSONObject().put("t", t).put("name", name).put("lat", lat).put("lon", lon)
+        .put("gps", gps).put("acc", acc.toDouble()).put("device", device).put("temp", if (temp.isNaN()) JSONObject.NULL else temp).put("code", code)
+
+    companion object {
+        fun from(o: JSONObject) = Check(
+            o.getLong("t"), o.optString("name"), o.getDouble("lat"), o.getDouble("lon"), o.optBoolean("gps"),
+            o.optDouble("acc", 0.0).toFloat(), o.optString("device"), o.optDouble("temp", Double.NaN), o.optInt("code"),
+        )
+    }
 }

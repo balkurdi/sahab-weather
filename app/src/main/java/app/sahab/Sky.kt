@@ -33,30 +33,30 @@ object Wmo {
     }
 
     fun text(code: Int): String = when (code) {
-        0 -> "صافٍ"
-        1 -> "صافٍ غالباً"
-        2 -> "غائم جزئياً"
-        3 -> "غائم"
-        45 -> "ضباب"
-        48 -> "ضباب متجمد"
-        51 -> "رذاذ خفيف"
-        53 -> "رذاذ"
-        55 -> "رذاذ كثيف"
-        56, 57 -> "رذاذ متجمد"
-        61 -> "مطر خفيف"
-        63 -> "مطر معتدل"
-        65 -> "مطر غزير"
-        66, 67 -> "مطر متجمد"
-        71 -> "ثلج خفيف"
-        73 -> "ثلج"
-        75 -> "ثلج كثيف"
-        77 -> "حبيبات ثلج"
-        80 -> "زخات مطر خفيفة"
-        81 -> "زخات مطر"
-        82 -> "زخات مطر غزيرة"
-        85, 86 -> "زخات ثلج"
-        95 -> "عاصفة رعدية"
-        96, 99 -> "عاصفة رعدية مع برد"
+        0 -> L.t("صافٍ", "Clear")
+        1 -> L.t("صافٍ غالباً", "Mostly clear")
+        2 -> L.t("غائم جزئياً", "Partly cloudy")
+        3 -> L.t("غائم", "Cloudy")
+        45 -> L.t("ضباب", "Fog")
+        48 -> L.t("ضباب متجمد", "Freezing fog")
+        51 -> L.t("رذاذ خفيف", "Light drizzle")
+        53 -> L.t("رذاذ", "Drizzle")
+        55 -> L.t("رذاذ كثيف", "Heavy drizzle")
+        56, 57 -> L.t("رذاذ متجمد", "Freezing drizzle")
+        61 -> L.t("مطر خفيف", "Light rain")
+        63 -> L.t("مطر معتدل", "Moderate rain")
+        65 -> L.t("مطر غزير", "Heavy rain")
+        66, 67 -> L.t("مطر متجمد", "Freezing rain")
+        71 -> L.t("ثلج خفيف", "Light snow")
+        73 -> L.t("ثلج", "Snow")
+        75 -> L.t("ثلج كثيف", "Heavy snow")
+        77 -> L.t("حبيبات ثلج", "Snow grains")
+        80 -> L.t("زخات مطر خفيفة", "Light showers")
+        81 -> L.t("زخات مطر", "Showers")
+        82 -> L.t("زخات مطر غزيرة", "Heavy showers")
+        85, 86 -> L.t("زخات ثلج", "Snow showers")
+        95 -> L.t("عاصفة رعدية", "Thunderstorm")
+        96, 99 -> L.t("عاصفة رعدية مع برد", "Thunderstorm with hail")
         else -> "—"
     }
 
@@ -90,16 +90,17 @@ object Fmt {
 
     fun windDir(deg: Double): String {
         if (deg.isNaN()) return ""
-        val names = arrayOf("شمالية", "شمالية شرقية", "شرقية", "جنوبية شرقية", "جنوبية", "جنوبية غربية", "غربية", "شمالية غربية")
+        val names = if (L.en) arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+        else arrayOf("شمالية", "شمالية شرقية", "شرقية", "جنوبية شرقية", "جنوبية", "جنوبية غربية", "غربية", "شمالية غربية")
         return names[((deg + 22.5) / 45).toInt() % 8]
     }
 
     fun ago(sec: Long): String {
         val m = (sec / 60).toInt()
         return when {
-            m < 1 -> "الآن"
-            m < 60 -> "قبل $m د"
-            else -> "قبل ${m / 60} س"
+            m < 1 -> L.t("الآن", "just now")
+            m < 60 -> L.t("قبل $m د", "$m min ago")
+            else -> L.t("قبل ${m / 60} س", "${m / 60} h ago")
         }
     }
 
@@ -107,15 +108,15 @@ object Fmt {
     fun rateWord(mmPerQuarter: Double, snow: Boolean): String {
         val r = mmPerQuarter * 4
         if (snow) return when {
-            r < 0.5 -> "ثلج خفيف"
-            r < 2.5 -> "ثلج"
-            else -> "ثلج كثيف"
+            r < 0.5 -> L.t("ثلج خفيف", "Light snow")
+            r < 2.5 -> L.t("ثلج", "Snow")
+            else -> L.t("ثلج كثيف", "Heavy snow")
         }
         return when {
-            r < 0.5 -> "رذاذ"
-            r < 2.5 -> "مطر خفيف"
-            r < 7.6 -> "مطر معتدل"
-            else -> "مطر غزير"
+            r < 0.5 -> L.t("رذاذ", "Drizzle")
+            r < 2.5 -> L.t("مطر خفيف", "Light rain")
+            r < 7.6 -> L.t("مطر معتدل", "Moderate rain")
+            else -> L.t("مطر غزير", "Heavy rain")
         }
     }
 }
@@ -127,41 +128,41 @@ object Summary {
     fun minutes(sec: Long): String {
         val m = ((sec / 60.0) / 5).roundToInt() * 5
         return when {
-            m <= 5 -> "خلال دقائق"
-            m < 60 -> "بعد نحو $m دقيقة"
-            m < 75 -> "بعد نحو ساعة"
-            else -> "بعد نحو ساعة و${m - 60} دقيقة"
+            m <= 5 -> L.t("خلال دقائق", "in a few minutes")
+            m < 60 -> L.t("بعد نحو $m دقيقة", "in about $m min")
+            m < 75 -> L.t("بعد نحو ساعة", "in about an hour")
+            else -> L.t("بعد نحو ساعة و${m - 60} دقيقة", "in about 1 h ${m - 60} min")
         }
     }
 
     /** The next two hours. Returns the sentence and whether rain is involved. */
     fun nextHours(cur: Current, q: List<Quarter>, now: Long = System.currentTimeMillis() / 1000): Pair<String, Boolean> {
         val ahead = q.filter { it.t + 900 > now }.take(8)
-        if (ahead.isEmpty()) return "لا تتوفر بيانات الساعتين القادمتين" to false
+        if (ahead.isEmpty()) return L.t("لا تتوفر بيانات الساعتين القادمتين", "No data for the next two hours") to false
         val wetNow = cur.precip > 0.05 || ahead.first().precip >= WET
         val snow = ahead.any { Wmo.isSnow(it.code) } || Wmo.isSnow(cur.code)
         val peak = ahead.maxOf { it.precip }
         if (!wetNow) {
             val first = ahead.indexOfFirst { it.precip >= WET }
-            if (first < 0) return "لا مطر متوقع خلال الساعتين القادمتين" to false
+            if (first < 0) return L.t("لا مطر متوقع خلال الساعتين القادمتين", "No rain expected in the next two hours") to false
             val start = ahead[first]
             val word = Fmt.rateWord(ahead.drop(first).maxOf { it.precip }, snow)
             val stop = ahead.drop(first).indexOfFirst { it.precip < WET }
-            val tail = if (stop > 0) "، ويستمر نحو ${stop * 15} دقيقة" else ""
-            return "$word يبدأ ${minutes(start.t - now)}$tail" to true
+            val tail = if (stop > 0) L.t("، ويستمر نحو ${stop * 15} دقيقة", ", lasting about ${stop * 15} min") else ""
+            return L.t("$word يبدأ ${minutes(start.t - now)}$tail", "$word starting ${minutes(start.t - now)}$tail") to true
         }
         val stop = ahead.indexOfFirst { it.precip < WET }
         val word = Fmt.rateWord(peak, snow)
-        if (stop < 0) return "$word مستمر خلال الساعتين القادمتين" to true
-        return "$word يتوقف ${minutes(ahead[stop].t - now)}" to true
+        if (stop < 0) return L.t("$word مستمر خلال الساعتين القادمتين", "$word for the next two hours") to true
+        return L.t("$word يتوقف ${minutes(ahead[stop].t - now)}", "$word stopping ${minutes(ahead[stop].t - now)}") to true
     }
 
     fun today(f: Forecast): String {
         val d = f.days.firstOrNull() ?: return ""
         val sb = StringBuilder()
-        sb.append("اليوم ").append(Wmo.text(d.code))
-        sb.append("، العظمى ").append(Fmt.temp(d.max)).append(" والصغرى ").append(Fmt.temp(d.min))
-        if (d.prob >= 20) sb.append("، واحتمال المطر ").append(d.prob).append("%")
+        sb.append(L.t("اليوم ", "Today: ")).append(Wmo.text(d.code))
+        sb.append(L.t("، العظمى ", ", high ")).append(Fmt.temp(d.max)).append(L.t(" والصغرى ", ", low ")).append(Fmt.temp(d.min))
+        if (d.prob >= 20) sb.append(L.t("، واحتمال المطر ", ", rain chance ")).append(d.prob).append("%")
         return sb.toString()
     }
 
@@ -172,12 +173,13 @@ object Summary {
         val hi = f.days.take(7).maxOf { it.max }
         val days = wet.map { Fmt.time(it.t, f.tz, "EEEE") }
         val rain = when {
-            days.isEmpty() -> "لا أمطار تُذكر هذا الأسبوع"
-            days.size == 1 -> "مطر متوقع يوم ${days[0]}"
-            days.size <= 3 -> "مطر متوقع أيام " + days.dropLast(1).joinToString("، ") + " و" + days.last()
-            else -> "أسبوع ممطر في معظم أيامه"
+            days.isEmpty() -> L.t("لا أمطار تُذكر هذا الأسبوع", "Little or no rain this week")
+            days.size == 1 -> L.t("مطر متوقع يوم ${days[0]}", "Rain expected on ${days[0]}")
+            days.size <= 3 -> L.t("مطر متوقع أيام " + days.dropLast(1).joinToString("، ") + " و" + days.last(),
+                "Rain expected on " + days.dropLast(1).joinToString(", ") + " and " + days.last())
+            else -> L.t("أسبوع ممطر في معظم أيامه", "Rain on most days this week")
         }
-        return "$rain، والحرارة بين ${Fmt.temp(lo)} و${Fmt.temp(hi)}"
+        return L.t("$rain، والحرارة بين ${Fmt.temp(lo)} و${Fmt.temp(hi)}", "$rain, with temperatures from ${Fmt.temp(lo)} to ${Fmt.temp(hi)}")
     }
 
     /** Open-Meteo has true 15-minute data only in Central Europe and North America. */

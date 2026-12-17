@@ -24,6 +24,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.math.atan
 import kotlin.math.cos
@@ -51,8 +52,8 @@ object Merc {
 }
 
 /** Map pictures kept in memory and on disk, fetched a few at a time. */
-class TileCache(ctx: Context) {
-    private val mem = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+class TileCache(ctx: Context, memMb: Int = 48) {
+    private val mem = object : LruCache<String, Bitmap>(memMb * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val dir = File(ctx.cacheDir, "tiles").apply { mkdirs() }
@@ -407,8 +408,8 @@ class Grid(
 }
 
 /** A map you can drag and pinch, with a radar or forecast layer drawn over it. */
-class MapView(ctx: Context) : View(ctx) {
-    val cache = TileCache(ctx)
+class MapView(ctx: Context, memMb: Int = 48) : View(ctx) {
+    val cache = TileCache(ctx, memMb)
     var lat = Place.AMMAN.lat
     var lon = Place.AMMAN.lon
     var zoom = 7.0
@@ -433,6 +434,13 @@ class MapView(ctx: Context) : View(ctx) {
     var onTap: (lon: Double, lat: Double) -> Unit = { _, _ -> }
     /** A point the user tapped, shown with a ring. */
     var pin: DoubleArray? = null
+    /** A past weather check (lon, lat), shown in orange. */
+    var check: DoubleArray? = null
+    /** False in the small map on the home screen: it does not pan, and a tap calls [onPlainTap]. */
+    var interactive = true
+    var onPlainTap: () -> Unit = {}
+    private var downX = 0f
+    private var downY = 0f
 
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -493,6 +501,13 @@ class MapView(ctx: Context) : View(ctx) {
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!interactive) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
+                MotionEvent.ACTION_UP -> if (abs(e.x - downX) < dp(12f) && abs(e.y - downY) < dp(12f)) onPlainTap()
+            }
+            return true
+        }
         scaler.onTouchEvent(e)
         if (!scaler.isInProgress) gestures.onTouchEvent(e)
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) onMoved()
@@ -508,19 +523,21 @@ class MapView(ctx: Context) : View(ctx) {
         style?.let { drawGrid(c, it, 1) }
         labels?.let { drawLayer(c, it, 255) }
         if (style?.particles == true) drawParticles(c)
-        marker?.let {
-            val x = toScreenX(it.lon); val y = toScreenY(it.lat)
-            text.style = Paint.Style.FILL; text.color = 0xFFFFFFFF.toInt()
-            c.drawCircle(x, y, dp(8f), text)
-            text.color = 0xFF2F7CF6.toInt()
-            c.drawCircle(x, y, dp(5.5f), text)
-        }
+        marker?.let { dot(c, toScreenX(it.lon), toScreenY(it.lat), 0xFFFF3B30.toInt()) }
+        check?.let { dot(c, toScreenX(it[0]), toScreenY(it[1]), 0xFFFF9500.toInt()) }
         pin?.let {
             val x = toScreenX(it[0]); val y = toScreenY(it[1])
             text.style = Paint.Style.STROKE; text.strokeWidth = dp(2.5f); text.color = 0xFFFFFFFF.toInt()
             c.drawCircle(x, y, dp(9f), text)
             text.style = Paint.Style.FILL
         }
+    }
+
+    private fun dot(c: Canvas, x: Float, y: Float, color: Int) {
+        text.style = Paint.Style.FILL; text.color = 0xFFFFFFFF.toInt()
+        c.drawCircle(x, y, dp(9f), text)
+        text.color = color
+        c.drawCircle(x, y, dp(6.5f), text)
     }
 
     private val src = Rect()

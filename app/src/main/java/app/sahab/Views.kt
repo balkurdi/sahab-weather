@@ -61,7 +61,7 @@ object Palette {
     }
 }
 
-/** Rain over the next two hours, as a filled curve; now is on the right. */
+/** Rain over the next two hours, as a filled curve; now is on the right in Arabic and on the left in English. */
 class NextHourView(ctx: Context) : View(ctx) {
     var quarters: List<Quarter> = emptyList()
     var now = 0L
@@ -88,17 +88,19 @@ class NextHourView(ctx: Context) : View(ctx) {
         // Guide lines: light, moderate, heavy.
         p.textSize = dp(11f)
         p.typeface = Typeface.DEFAULT
-        for ((rate, name) in listOf(1.0 to "خفيف", 4.0 to "معتدل", 10.0 to "غزير")) {
+        fun fx(x: Float) = if (L.en) w - x else x
+        fun fa(a: Paint.Align) = if (!L.en) a else when (a) { Paint.Align.LEFT -> Paint.Align.RIGHT; Paint.Align.RIGHT -> Paint.Align.LEFT; else -> a }
+        for ((rate, name) in listOf(1.0 to L.t("خفيف", "light"), 4.0 to L.t("معتدل", "moderate"), 10.0 to L.t("غزير", "heavy"))) {
             val y = bottom - h * level(rate / 4)
             p.color = Palette.LINE
             p.strokeWidth = dp(1f)
-            c.drawLine(left, y, right, y, p)
+            c.drawLine(fx(left), y, fx(right), y, p)
             p.color = Palette.DIM
-            p.textAlign = Paint.Align.LEFT
-            c.drawText(name, dp(2f), y + dp(4f), p)
+            p.textAlign = fa(Paint.Align.LEFT)
+            c.drawText(name, fx(dp(2f)), y + dp(4f), p)
         }
         p.color = Palette.LINE
-        c.drawLine(left, bottom, right, bottom, p)
+        c.drawLine(fx(left), bottom, fx(right), bottom, p)
         val span = 7200f
         fun x(t: Long) = right - plotW * ((t - now).coerceIn(0, 7200).toFloat() / span)
         val pts = quarters.filter { it.t + 900 > now && it.t < now + 7200 + 900 }
@@ -122,22 +124,26 @@ class NextHourView(ctx: Context) : View(ctx) {
             path.close()
             p.shader = LinearGradient(0f, top, 0f, bottom, 0xFF7DBBFF.toInt(), 0x663D7BFF, Shader.TileMode.CLAMP)
             p.style = Paint.Style.FILL
+            // In English time runs left to right, so the curve is mirrored.
+            c.save()
+            if (L.en) c.scale(-1f, 1f, w / 2f, 0f)
             c.drawPath(path, p)
+            c.restore()
             p.shader = null
         }
         // Time ticks.
         p.color = Palette.DIM
         p.textAlign = Paint.Align.CENTER
-        val labels = listOf("الآن", "30 د", "60 د", "90 د", "120 د")
+        val labels = if (L.en) listOf("Now", "30 min", "60 min", "90 min", "120 min") else listOf("الآن", "30 د", "60 د", "90 د", "120 د")
         for (i in 0..4) {
             val xx = right - plotW * i / 4f
-            p.textAlign = when (i) { 0 -> Paint.Align.RIGHT; 4 -> Paint.Align.LEFT; else -> Paint.Align.CENTER }
-            c.drawText(labels[i], xx, height - dp(8f), p)
+            p.textAlign = fa(when (i) { 0 -> Paint.Align.RIGHT; 4 -> Paint.Align.LEFT; else -> Paint.Align.CENTER })
+            c.drawText(labels[i], fx(xx), height - dp(8f), p)
         }
     }
 }
 
-/** The next 48 hours: a coloured sky band, temperature line and rain chance. Now is on the right. */
+/** The next 48 hours: a coloured sky band, temperature line and rain chance. Now comes first in reading order. */
 class HourlyView(ctx: Context) : View(ctx) {
     var hours: List<Hour> = emptyList()
         set(v) { field = v; requestLayout(); invalidate() }
@@ -153,7 +159,7 @@ class HourlyView(ctx: Context) : View(ctx) {
         val f = fc ?: return
         if (hours.isEmpty()) return
         val w = width.toFloat()
-        fun cx(i: Int) = w - (i + 0.5f) * col
+        fun cx(i: Int) = if (L.en) (i + 0.5f) * col else w - (i + 0.5f) * col
         val yLabel = dp(18f)
         val yIcon = dp(42f)
         val bandTop = dp(64f)
@@ -166,17 +172,17 @@ class HourlyView(ctx: Context) : View(ctx) {
         for ((i, h) in hours.withIndex()) {
             cal.timeInMillis = h.t * 1000
             if (i > 0 && cal.get(Calendar.HOUR_OF_DAY) == 0) {
-                val x = w - i * col
+                val x = if (L.en) i * col else w - i * col
                 p.color = Palette.LINE; p.strokeWidth = dp(1f)
                 c.drawLine(x, dp(4f), x, height.toFloat(), p)
-                p.color = Palette.DIM; p.textSize = dp(10f); p.textAlign = Paint.Align.RIGHT
-                c.drawText(Fmt.time(h.t, f.tz, "EEEE"), x - dp(4f), dp(8f) + dp(4f), p)
+                p.color = Palette.DIM; p.textSize = dp(10f); p.textAlign = if (L.en) Paint.Align.LEFT else Paint.Align.RIGHT
+                c.drawText(Fmt.time(h.t, f.tz, "EEEE"), if (L.en) x + dp(4f) else x - dp(4f), dp(8f) + dp(4f), p)
             }
         }
         // Band.
         for ((i, h) in hours.withIndex()) {
             p.color = Wmo.band(h)
-            val l = w - (i + 1) * col
+            val l = if (L.en) i * col else w - (i + 1) * col
             c.drawRect(l, bandTop, l + col + 1, bandTop + bandH, p)
         }
         // Labels and icons.
@@ -185,7 +191,7 @@ class HourlyView(ctx: Context) : View(ctx) {
             p.color = if (i == 0) Palette.TEXT else Palette.DIM
             p.textSize = dp(12f)
             p.typeface = if (i == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            c.drawText(if (i == 0) "الآن" else Fmt.hour(h.t, f.tz), cx(i), yLabel, p)
+            c.drawText(if (i == 0) L.t("الآن", "Now") else Fmt.hour(h.t, f.tz), cx(i), yLabel, p)
             Icons.draw(c, Wmo.kind(h.code), h.isDay, cx(i), yIcon, dp(26f))
         }
         p.typeface = Typeface.DEFAULT
@@ -220,7 +226,7 @@ class HourlyView(ctx: Context) : View(ctx) {
                 c.drawText("${h.prob}%", cx(i), yProb, p)
                 if (h.precip >= 0.1) {
                     p.color = Palette.DIM; p.textSize = dp(9f)
-                    c.drawText(String.format(AR, "%.1f مم", h.precip), cx(i), yProb + dp(13f), p)
+                    c.drawText(String.format(AR, L.t("%.1f مم", "%.1f mm"), h.precip), cx(i), yProb + dp(13f), p)
                     p.textSize = dp(11f)
                 }
             }
@@ -269,20 +275,21 @@ class WeekView(ctx: Context) : View(ctx) {
         val w = width.toFloat()
         val lo = f.days.minOf { it.min }
         val hi = max(f.days.maxOf { it.max }, lo + 1)
-        // Right to left: day | icon | chance | min | bar | max
-        val xDay = w - dp(4f)
-        val xIcon = w - dp(96f)
-        val xProb = w - dp(134f)
-        val barR = w - dp(196f)
-        val barL = dp(44f)
+        // In reading order: day | icon | chance | bar. The bar runs cold to hot from left to right in both languages.
+        val xDay = if (L.en) dp(4f) else w - dp(4f)
+        val xIcon = if (L.en) dp(96f) else w - dp(96f)
+        val xProb = if (L.en) dp(134f) else w - dp(134f)
+        val barR = if (L.en) w - dp(44f) else w - dp(196f)
+        val barL = if (L.en) dp(196f) else dp(44f)
+        val start = if (L.en) Paint.Align.LEFT else Paint.Align.RIGHT
         var y = 0f
         for ((i, d) in f.days.withIndex()) {
             val cy = y + rowH / 2
             p.textSize = dp(15f)
             p.color = Palette.TEXT
-            p.textAlign = Paint.Align.RIGHT
+            p.textAlign = start
             p.typeface = if (i == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            c.drawText(if (i == 0) "اليوم" else Fmt.time(d.t, f.tz, "EEEE"), xDay, cy + dp(5f), p)
+            c.drawText(if (i == 0) L.t("اليوم", "Today") else Fmt.time(d.t, f.tz, "EEEE"), xDay, cy + dp(5f), p)
             p.typeface = Typeface.DEFAULT
             Icons.draw(c, Wmo.kind(d.code), true, xIcon, cy, dp(28f))
             if (d.prob >= 10) {
@@ -302,11 +309,11 @@ class WeekView(ctx: Context) : View(ctx) {
             c.drawText(Fmt.temp(d.max), max(r, l + dp(8f)) + dp(6f), cy + dp(5f), p)
             y += rowH
             if (i == open) {
-                p.textSize = dp(12f); p.color = Palette.DIM; p.textAlign = Paint.Align.RIGHT
-                val l1 = Wmo.text(d.code) + "  •  المطر " + String.format(AR, "%.1f مم", d.precip) +
-                    "  •  الريح حتى " + Fmt.num(d.wind) + " كم/س"
-                val l2 = "الشروق " + Fmt.hour(d.sunrise, f.tz) + "  •  الغروب " + Fmt.hour(d.sunset, f.tz) +
-                    "  •  الأشعة فوق البنفسجية " + Fmt.num(d.uv)
+                p.textSize = dp(12f); p.color = Palette.DIM; p.textAlign = start
+                val l1 = Wmo.text(d.code) + L.t("  •  المطر ", "  •  rain ") + String.format(AR, L.t("%.1f مم", "%.1f mm"), d.precip) +
+                    L.t("  •  الريح حتى ", "  •  wind up to ") + Fmt.num(d.wind) + L.t(" كم/س", " km/h")
+                val l2 = L.t("الشروق ", "Sunrise ") + Fmt.hour(d.sunrise, f.tz) + L.t("  •  الغروب ", "  •  sunset ") + Fmt.hour(d.sunset, f.tz) +
+                    L.t("  •  الأشعة فوق البنفسجية ", "  •  UV ") + Fmt.num(d.uv)
                 c.drawText(l1, xDay, y + dp(16f), p)
                 c.drawText(l2, xDay, y + dp(36f), p)
                 y += extraH

@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -33,9 +34,11 @@ import kotlin.math.sqrt
  * The animated map. Radar and satellite pictures play as a smooth loop, each picture fading
  * into the next; forecast layers play hour by hour with every moment in between worked out.
  */
-class MapActivity : Activity() {
+class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act) {
+    /** In the small map on the home screen, a tap opens the full map. */
+    var onOpen: () -> Unit = {}
     private lateinit var map: MapView
-    private lateinit var prefs: Prefs
+    private val prefs = Prefs(act)
     private lateinit var timeText: TextView
     private lateinit var seek: SeekBar
     private lateinit var ticks: TicksView
@@ -43,18 +46,17 @@ class MapActivity : Activity() {
     private lateinit var legend: LegendView
     private lateinit var note: TextView
     private lateinit var info: TextView
+    private lateinit var back: Button
+    private lateinit var side: LinearLayout
+    private lateinit var topBox: LinearLayout
+    private lateinit var bottom: LinearLayout
     private val tabs = ArrayList<TextView>()
     private val ui = Handler(Looper.getMainLooper())
     private var mode = 0
     private var playing = true
 
     /** A picture loop, such as radar or satellite: one tile layer per moment. */
-    private class Frame(val time: Long, val layer: TileLayer)
-    private var radar: List<Frame> = emptyList()
-    private var radarAt = 0L
-    private var sat: List<Frame> = emptyList()
-    private var satAt = 0L
-    private var satLight: Boolean? = null
+    class Frame(val time: Long, val layer: TileLayer)
     private var pos = 0f
     private var hold = 0
     private var gridBusy = false
@@ -76,33 +78,33 @@ class MapActivity : Activity() {
 
     private val modes: List<Mode> by lazy {
         listOf(
-            Mode("الرادار", 0, legend = Legend({ MapColors.rain(it) }, 0.1f, 35f, listOf(0.3f to "خفيف", 8f to "غزير")),
-                note = "رادار المطر لآخر ساعتين من RainViewer. التغطية فوق الأردن والمنطقة محدودة."),
-            Mode("صور الغيوم", 1, legend = Legend({ if (MapColors.light) 0xFF465469.toInt() else 0xFFF0F4FA.toInt() }, 0f, 1f, listOf(0.5f to "غيوم حقيقية من القمر الصناعي")),
-                note = "صور Meteosat بالأشعة تحت الحمراء لآخر 3 ساعات. يحتوي على بيانات EUMETSAT Meteosat ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)}."),
-            Mode("المطر", 2, GridStyle("precip", MapColors::precip, under = GridStyle("cloud", MapColors::cloudUnder)),
-                Legend(MapColors::rain, 0.1f, 34f, listOf(0.6f to "خفيف", 4f to "معتدل", 16f to "غزير", 31f to "شديد")),
-                note = "المطر والثلج المتوقعان مع الغيوم، من أمس حتى 6 أيام قادمة. الثلج بلون فاتح."),
-            Mode("الحرارة", 2, GridStyle("temp", MapColors::temp, deg), tempLegend, note = "درجة الحرارة المتوقعة على ارتفاع مترين."),
-            Mode("المحسوسة", 2, GridStyle("feel", MapColors::temp, deg), tempLegend, note = "الحرارة كما يشعر بها الجسم مع الرياح والرطوبة."),
-            Mode("الرياح", 2, GridStyle("wind", MapColors::wind, particles = true),
-                Legend(MapColors::wind, 0f, 90f, listOf(0f to "0", 20f to "20", 40f to "40", 60f to "60", 85f to "كم/س")),
-                note = "اتجاه الرياح وسرعتها على ارتفاع 10 أمتار. الخطوط تتحرك مع الرياح."),
-            Mode("الغيوم", 2, cloudStyle, Legend(MapColors::cloud, 0f, 100f, listOf(10f to "صافٍ", 50f to "50%", 95f to "غائم")),
-                note = "نسبة الغيوم المتوقعة."),
-            Mode("جودة الهواء", 2, GridStyle("aqi", MapColors::aqi, { it.roundToInt().toString() }),
-                Legend(MapColors::aqi, 0f, 300f, listOf(25f to "جيدة", 100f to "متوسطة", 175f to "غير صحية", 280f to "خطرة")),
-                note = "مؤشر جودة الهواء الأمريكي من Open-Meteo."),
-            Mode("الغبار", 2, GridStyle("dust", MapColors::dust),
-                Legend(MapColors::dust, 20f, 1500f, listOf(50f to "خفيف", 250f to "متوسط", 1200f to "كثيف")),
-                note = "الغبار قرب الأرض، ميكروغرام لكل متر مكعب."),
-            Mode("نقطة الندى", 2, GridStyle("dew", MapColors::temp, deg), tempLegend, note = "نقطة الندى: كلما ارتفعت زادت الرطوبة."),
-            Mode("الأشعة فوق البنفسجية", 2, GridStyle("uv", MapColors::uv, { if (it < 0.5f) "" else it.roundToInt().toString() }),
-                Legend(MapColors::uv, 0f, 12f, listOf(1.5f to "منخفض", 4.5f to "متوسط", 7f to "عالٍ", 10f to "عالٍ جداً")),
-                note = "مؤشر الأشعة فوق البنفسجية."),
-            Mode("الضغط", 2, GridStyle("pres", MapColors::pressure, { it.roundToInt().toString() }),
-                Legend(MapColors::pressure, 985f, 1040f, listOf(990f to "منخفض", 1013f to "1013", 1035f to "مرتفع")),
-                note = "الضغط الجوي عند سطح البحر، هيكتوباسكال."),
+            Mode(L.t("الرادار", "Radar"), 0, legend = Legend({ MapColors.rain(it) }, 0.1f, 35f, listOf(0.3f to L.t("خفيف", "light"), 8f to L.t("غزير", "heavy"))),
+                note = L.t("رادار المطر لآخر ساعتين من RainViewer. التغطية فوق الأردن والمنطقة محدودة.", "Rain radar for the last two hours, from RainViewer. Coverage over Jordan and the region is limited.")),
+            Mode(L.t("صور الغيوم", "Satellite"), 1, legend = Legend({ if (MapColors.light) 0xFF465469.toInt() else 0xFFF0F4FA.toInt() }, 0f, 1f, listOf(0.5f to L.t("غيوم حقيقية من القمر الصناعي", "real clouds from the satellite"))),
+                note = L.t("صور Meteosat بالأشعة تحت الحمراء لآخر 3 ساعات.", "Meteosat infrared pictures for the last 3 hours.") + " Contains EUMETSAT Meteosat data ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)}."),
+            Mode(L.t("المطر", "Rain"), 2, GridStyle("precip", MapColors::precip, under = GridStyle("cloud", MapColors::cloudUnder)),
+                Legend(MapColors::rain, 0.1f, 34f, listOf(0.6f to L.t("خفيف", "light"), 4f to L.t("معتدل", "moderate"), 16f to L.t("غزير", "heavy"), 31f to L.t("شديد", "extreme"))),
+                note = L.t("المطر والثلج المتوقعان مع الغيوم، من أمس حتى 6 أيام قادمة. الثلج بلون فاتح.", "Forecast rain and snow with clouds, from yesterday to 6 days ahead. Snow is pale.")),
+            Mode(L.t("الحرارة", "Temperature"), 2, GridStyle("temp", MapColors::temp, deg), tempLegend, note = L.t("درجة الحرارة المتوقعة على ارتفاع مترين.", "Forecast temperature 2 m above the ground.")),
+            Mode(L.t("المحسوسة", "Feels like"), 2, GridStyle("feel", MapColors::temp, deg), tempLegend, note = L.t("الحرارة كما يشعر بها الجسم مع الرياح والرطوبة.", "The temperature as the body feels it, with wind and humidity.")),
+            Mode(L.t("الرياح", "Wind"), 2, GridStyle("wind", MapColors::wind, particles = true),
+                Legend(MapColors::wind, 0f, 90f, listOf(0f to "0", 20f to "20", 40f to "40", 60f to "60", 85f to L.t("كم/س", "km/h"))),
+                note = L.t("اتجاه الرياح وسرعتها على ارتفاع 10 أمتار. الخطوط تتحرك مع الرياح.", "Wind direction and speed 10 m above the ground. The lines move with the wind.")),
+            Mode(L.t("الغيوم", "Clouds"), 2, cloudStyle, Legend(MapColors::cloud, 0f, 100f, listOf(10f to L.t("صافٍ", "clear"), 50f to "50%", 95f to L.t("غائم", "cloudy"))),
+                note = L.t("نسبة الغيوم المتوقعة.", "Forecast cloud cover.")),
+            Mode(L.t("جودة الهواء", "Air quality"), 2, GridStyle("aqi", MapColors::aqi, { it.roundToInt().toString() }),
+                Legend(MapColors::aqi, 0f, 300f, listOf(25f to L.t("جيدة", "good"), 100f to L.t("متوسطة", "fair"), 175f to L.t("غير صحية", "unhealthy"), 280f to L.t("خطرة", "hazardous"))),
+                note = L.t("مؤشر جودة الهواء الأمريكي من Open-Meteo.", "US air quality index, from Open-Meteo.")),
+            Mode(L.t("الغبار", "Dust"), 2, GridStyle("dust", MapColors::dust),
+                Legend(MapColors::dust, 20f, 1500f, listOf(50f to L.t("خفيف", "light"), 250f to L.t("متوسط", "medium"), 1200f to L.t("كثيف", "dense"))),
+                note = L.t("الغبار قرب الأرض، ميكروغرام لكل متر مكعب.", "Dust near the ground, micrograms per cubic metre.")),
+            Mode(L.t("نقطة الندى", "Dew point"), 2, GridStyle("dew", MapColors::temp, deg), tempLegend, note = L.t("نقطة الندى: كلما ارتفعت زادت الرطوبة.", "Dew point: the higher it is, the more humid the air.")),
+            Mode(L.t("الأشعة فوق البنفسجية", "UV"), 2, GridStyle("uv", MapColors::uv, { if (it < 0.5f) "" else it.roundToInt().toString() }),
+                Legend(MapColors::uv, 0f, 12f, listOf(1.5f to L.t("منخفض", "low"), 4.5f to L.t("متوسط", "medium"), 7f to L.t("عالٍ", "high"), 10f to L.t("عالٍ جداً", "very high"))),
+                note = L.t("مؤشر الأشعة فوق البنفسجية.", "Ultraviolet (UV) index.")),
+            Mode(L.t("الضغط", "Pressure"), 2, GridStyle("pres", MapColors::pressure, { it.roundToInt().toString() }),
+                Legend(MapColors::pressure, 985f, 1040f, listOf(990f to L.t("منخفض", "low"), 1013f to "1013", 1035f to L.t("مرتفع", "high"))),
+                note = L.t("الضغط الجوي عند سطح البحر، هيكتوباسكال.", "Air pressure at sea level, in hectopascals (hPa).")),
         )
     }
 
@@ -130,126 +132,62 @@ class MapActivity : Activity() {
         map.invalidate()
     }
 
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
-        prefs = Prefs(this)
-        window.statusBarColor = 0xFF0E1422.toInt()
-        window.navigationBarColor = 0xFF0E1422.toInt()
-        val root = FrameLayout(this)
-        root.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        map = MapView(this)
-        applyTheme()
-        val place = prefs.place()
-        map.lat = place.lat; map.lon = place.lon; map.zoom = 7.0
-        map.marker = place
-        map.onMoved = { ui.removeCallbacks(settle); ui.postDelayed(settle, 700) }
-        map.onTap = { lo, la -> showPoint(lo, la) }
-        root.addView(map, FrameLayout.LayoutParams(-1, -1))
-
-        // Top: back, then the layers in a row that scrolls sideways.
-        val topBox = LinearLayout(this)
-        topBox.orientation = LinearLayout.VERTICAL
-        val top = LinearLayout(this)
-        top.orientation = LinearLayout.HORIZONTAL
-        top.gravity = Gravity.CENTER_VERTICAL
-        top.setPadding(dp(8f).toInt(), dp(8f).toInt(), dp(8f).toInt(), dp(4f).toInt())
-        val back = pill("رجوع")
-        back.setOnClickListener { finish() }
-        top.addView(back)
-        val scroll = HorizontalScrollView(this)
-        scroll.isHorizontalScrollBarEnabled = false
-        val seg = LinearLayout(this)
-        seg.orientation = LinearLayout.HORIZONTAL
-        seg.background = round(0xDD1B2538.toInt(), dp(20f))
-        modes.forEachIndexed { i, m ->
-            val t = TextView(this)
-            t.text = m.name; t.textSize = 14f; t.setTextColor(Palette.TEXT)
-            t.setPadding(dp(12f).toInt(), dp(8f).toInt(), dp(12f).toInt(), dp(8f).toInt())
-            t.setOnClickListener { setMode(i) }
-            tabs.add(t); seg.addView(t)
-        }
-        scroll.addView(seg)
-        val scLp = LinearLayout.LayoutParams(0, -2, 1f)
-        scLp.marginStart = dp(8f).toInt()
-        top.addView(scroll, scLp)
-        topBox.addView(top)
-        info = TextView(this)
-        info.setTextColor(Palette.TEXT); info.textSize = 14f
-        info.background = round(0xEE111A2B.toInt(), dp(14f))
-        info.setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
+    /**
+     * The small map on the home screen: the layers on top, the map, then play and the time slider.
+     * The map itself does not pan there, so the page still scrolls; a tap opens the full map.
+     */
+    private fun arrangeInline() {
+        removeAllViews()
+        back.visibility = View.GONE
         info.visibility = View.GONE
-        info.setOnClickListener { info.visibility = View.GONE; map.pin = null; map.invalidate() }
-        val infoLp = LinearLayout.LayoutParams(-1, -2)
-        infoLp.setMargins(dp(10f).toInt(), dp(4f).toInt(), dp(10f).toInt(), 0)
-        topBox.addView(info, infoLp)
-        root.addView(topBox, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        note.visibility = View.GONE
+        val col = LinearLayout(context)
+        col.orientation = LinearLayout.VERTICAL
+        topBox.background = null
+        col.addView(topBox, LinearLayout.LayoutParams(-1, -2))
+        val frame = FrameLayout(context)
+        frame.addView(map, LayoutParams(-1, -1))
+        val open = pill("⤢")
+        open.textSize = 18f
+        open.setOnClickListener { onOpen() }
+        val oLp = LayoutParams(dp(44f).toInt(), dp(44f).toInt(), Gravity.TOP or Gravity.END)
+        oLp.setMargins(dp(8f).toInt(), dp(8f).toInt(), dp(8f).toInt(), dp(8f).toInt())
+        frame.addView(open, oLp)
+        mapFrame = frame
+        col.addView(frame, LinearLayout.LayoutParams(-1, dp(220f).toInt()))
+        bottom.background = null
+        bottom.setPadding(dp(4f).toInt(), dp(8f).toInt(), dp(4f).toInt(), 0)
+        col.addView(bottom, LinearLayout.LayoutParams(-1, -2))
+        addView(col, LayoutParams(-1, -2))
+    }
 
-        // Side: zoom, my place, light or dark map.
-        val side = LinearLayout(this)
-        side.orientation = LinearLayout.VERTICAL
-        for ((label, act) in listOf<Pair<String, () -> Unit>>(
-            "+" to { map.zoomAt(map.zoom + 1, map.width / 2f, map.height / 2f); settle.run() },
-            "−" to { map.zoomAt(map.zoom - 1, map.width / 2f, map.height / 2f); settle.run() },
-            "◎" to { map.lat = place.lat; map.lon = place.lon; map.zoom = 7.0; map.invalidate(); settle.run() },
-            "◐" to { prefs.mapLight = !prefs.mapLight; applyTheme(); if (modes[mode].kind == 1) loadSat() },
-        )) {
-            val bt = pill(label)
-            bt.textSize = 20f
-            bt.setOnClickListener { act() }
-            val lp = LinearLayout.LayoutParams(dp(48f).toInt(), dp(48f).toInt())
-            lp.topMargin = dp(8f).toInt()
-            side.addView(bt, lp)
-        }
-        val sideLp = FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)
-        sideLp.marginStart = dp(10f).toInt()
-        root.addView(side, sideLp)
+    private var mapFrame: FrameLayout? = null
 
-        // Bottom: play, time, now, slider, colour key.
-        val bottom = LinearLayout(this)
-        bottom.orientation = LinearLayout.VERTICAL
-        bottom.background = round(0xEE111A2B.toInt(), dp(18f))
-        bottom.setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        play = pill("❚❚")
-        play.setOnClickListener { setPlaying(!playing) }
-        row.addView(play)
-        timeText = TextView(this)
-        timeText.setTextColor(Palette.TEXT); timeText.textSize = 16f
-        timeText.gravity = Gravity.CENTER
-        row.addView(timeText, LinearLayout.LayoutParams(0, -2, 1f))
-        val nowBt = pill("الآن")
-        nowBt.setTextColor(0xFF7FB2FF.toInt())
-        nowBt.setOnClickListener { setPlaying(false); goNow() }
-        row.addView(nowBt)
-        bottom.addView(row)
-        seek = SeekBar(this)
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar, v: Int, user: Boolean) {
-                if (user) { pos = v / STEPS.toFloat(); show() }
-            }
-            override fun onStartTrackingTouch(s: SeekBar) = setPlaying(false)
-            override fun onStopTrackingTouch(s: SeekBar) {}
-        })
-        bottom.addView(seek, LinearLayout.LayoutParams(-1, dp(36f).toInt()))
-        ticks = TicksView(this, seek)
-        bottom.addView(ticks, LinearLayout.LayoutParams(-1, dp(20f).toInt()))
-        legend = LegendView(this)
-        bottom.addView(legend, LinearLayout.LayoutParams(-1, dp(34f).toInt()))
-        note = TextView(this)
-        note.setTextColor(Palette.DIM); note.textSize = 11f
-        bottom.addView(note)
-        val botLp = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
-        botLp.setMargins(dp(10f).toInt(), 0, dp(10f).toInt(), dp(12f).toInt())
-        root.addView(bottom, botLp)
+    /** Sets the small map's height; the home screen keeps it at the golden ratio of its width. */
+    fun setMapHeight(px: Int) {
+        val f = mapFrame ?: return
+        val lp = f.layoutParams
+        if (lp.height != px) { lp.height = px; f.layoutParams = lp }
+    }
 
-        setContentView(root)
-        setMode(prefs.mapLayer.coerceIn(0, modes.size - 1))
+    /** Centres the map on a place and marks it. */
+    fun showPlace(p: Place) {
+        map.marker = p
+        map.lat = p.lat; map.lon = p.lon
+        map.invalidate()
+        ui.removeCallbacks(settle); ui.postDelayed(settle, 300)
+    }
+
+    /** Marks a past weather check in orange and centres on it. */
+    fun showCheck(lat: Double, lon: Double) {
+        map.check = doubleArrayOf(lon, lat)
+        map.lat = lat; map.lon = lon; map.zoom = max(map.zoom, 9.0)
+        map.invalidate()
+        ui.removeCallbacks(settle); ui.postDelayed(settle, 300)
     }
 
     private fun pill(s: String): Button {
-        val bt = Button(this)
+        val bt = Button(context)
         bt.text = s; bt.isAllCaps = false; bt.setTextColor(Palette.TEXT); bt.textSize = 14f
         bt.background = round(0xDD1B2538.toInt(), dp(20f))
         bt.minWidth = 0; bt.minHeight = 0; bt.minimumWidth = 0; bt.minimumHeight = 0
@@ -276,7 +214,7 @@ class MapActivity : Activity() {
         map.style = md.style
         map.overlay = null; map.overlayB = null
         note.text = md.note
-        if (md.kind == 2) note.append(" توقعات Open-Meteo.")
+        if (md.kind == 2) note.append(L.t(" توقعات Open-Meteo.", " Forecast by Open-Meteo."))
         note.append(if (prefs.cartoKey.isBlank()) "\n© OpenStreetMap contributors" else "\n© OpenStreetMap contributors, © CARTO")
         pos = 0f
         when (md.kind) {
@@ -292,7 +230,7 @@ class MapActivity : Activity() {
 
     private fun loadRadar() {
         if (radar.isNotEmpty() && System.currentTimeMillis() - radarAt < 5 * 60_000) { afterFrames(); return }
-        timeText.text = "جارٍ تحميل الرادار…"
+        timeText.text = L.t("جارٍ تحميل الرادار…", "Loading radar…")
         Thread {
             try {
                 val o = JSONObject(Net.text("https://api.rainviewer.com/public/weather-maps.json"))
@@ -311,7 +249,7 @@ class MapActivity : Activity() {
                     if (modes[mode].kind == 0) afterFrames()
                 }
             } catch (e: Exception) {
-                ui.post { if (modes[mode].kind == 0) timeText.text = "تعذّر تحميل الرادار. تحقق من الإنترنت." }
+                ui.post { if (modes[mode].kind == 0) timeText.text = L.t("تعذّر تحميل الرادار. تحقق من الإنترنت.", "Couldn't load the radar. Check the internet.") }
             }
         }.start()
     }
@@ -320,7 +258,7 @@ class MapActivity : Activity() {
     private fun loadSat() {
         val light = prefs.mapLight
         if (sat.isNotEmpty() && satLight == light && System.currentTimeMillis() - satAt < 10 * 60_000) { afterFrames(); return }
-        timeText.text = "جارٍ تحميل صور القمر الصناعي…"
+        timeText.text = L.t("جارٍ تحميل صور القمر الصناعي…", "Loading satellite pictures…")
         Thread {
             var list: List<Frame>? = null
             // The Indian Ocean satellite sits closer to Jordan; the 0° one is the fallback.
@@ -345,7 +283,7 @@ class MapActivity : Activity() {
             ui.post {
                 if (list != null) { sat = list; satAt = System.currentTimeMillis(); satLight = light }
                 if (modes[mode].kind == 1) {
-                    if (list == null) timeText.text = "تعذّر تحميل صور القمر الصناعي." else afterFrames()
+                    if (list == null) timeText.text = L.t("تعذّر تحميل صور القمر الصناعي.", "Couldn't load the satellite pictures.") else afterFrames()
                 }
             }
         }.start()
@@ -374,6 +312,7 @@ class MapActivity : Activity() {
     private fun ensureGrid(force: Boolean, then: (() -> Unit)? = null) {
         if (map.width == 0) { ui.postDelayed({ ensureGrid(force, then) }, 200); return }
         val v = visible()
+        if (map.grid == null) shared?.let { map.grid = it }
         val g = map.grid
         val span = v[2] - v[0]
         val fresh = g != null && System.currentTimeMillis() - g.fetched < 90 * 60_000
@@ -381,10 +320,10 @@ class MapActivity : Activity() {
         val fits = g != null && g.covers(v[0], v[1], v[2], v[3]) && gSpan < span * 3.5
         if (!force && fresh && fits) { if (needsAir()) loadAir(g!!); afterGrid(); then?.invoke(); return }
         if (gridBusy || System.currentTimeMillis() - lastGridTry < 4000) return
-        if (span > 300) { if (modes[mode].kind == 2) timeText.text = "قرّب الخريطة قليلاً لعرض التوقعات"; return }
+        if (span > 300) { if (modes[mode].kind == 2) timeText.text = L.t("قرّب الخريطة قليلاً لعرض التوقعات", "Zoom in a little to see the forecast"); return }
         gridBusy = true
         lastGridTry = System.currentTimeMillis()
-        if (modes[mode].kind == 2) timeText.text = "جارٍ تحميل التوقعات…"
+        if (modes[mode].kind == 2) timeText.text = L.t("جارٍ تحميل التوقعات…", "Loading the forecast…")
         // A margin around the view, so a little dragging needs no new download.
         val mx = span * 0.25; val my = (v[3] - v[1]) * 0.25
         val lon0 = v[0] - mx; val lon1 = v[2] + mx
@@ -396,9 +335,9 @@ class MapActivity : Activity() {
             val result = try { Grid.fetch(lon0, lat0, lon1, lat1, nx, ny) } catch (e: Exception) { null }
             ui.post {
                 gridBusy = false
-                if (result != null) { map.grid = result; pos = 0f; if (needsAir()) loadAir(result) }
+                if (result != null) { map.grid = result; shared = result; pos = 0f; if (needsAir()) loadAir(result) }
                 if (modes[mode].kind == 2) {
-                    if (result == null) timeText.text = "تعذّر تحميل التوقعات. تحقق من الإنترنت." else afterGrid()
+                    if (result == null) timeText.text = L.t("تعذّر تحميل التوقعات. تحقق من الإنترنت.", "Couldn't load the forecast. Check the internet.") else afterGrid()
                 }
                 if (result != null) then?.invoke()
             }
@@ -421,7 +360,7 @@ class MapActivity : Activity() {
         seek.max = (g.times.size - 1) * STEPS
         ticks.set(g.times, true)
         if (pos == 0f) pos = nowPos(g)
-        note.text = modes[mode].note + (if (g.model.isNotEmpty()) " النموذج: ECMWF بدقة 9 كم." else "") + " البيانات عبر Open-Meteo."
+        note.text = modes[mode].note + (if (g.model.isNotEmpty()) L.t(" النموذج: ECMWF بدقة 9 كم.", " Model: ECMWF, 9 km.") else "") + L.t(" البيانات عبر Open-Meteo.", " Data by Open-Meteo.")
         note.append(if (prefs.cartoKey.isBlank()) "\n© OpenStreetMap contributors" else "\n© OpenStreetMap contributors, © CARTO")
         show()
         map.invalidate()
@@ -439,7 +378,7 @@ class MapActivity : Activity() {
         show()
     }
 
-    private val clock = SimpleDateFormat("EEEE h:mm a", Locale.forLanguageTag("ar-u-nu-latn"))
+    private val clock = SimpleDateFormat("EEEE h:mm a", AR)
 
     private fun show() {
         val md = modes[mode]
@@ -497,7 +436,7 @@ class MapActivity : Activity() {
         val g = map.grid
         if (g != null) loadAir(g)
         if (g == null || g.at("temp", 0f, lon, lat).isNaN()) {
-            info.text = "جارٍ تحميل التوقعات لهذه النقطة…"
+            info.text = L.t("جارٍ تحميل التوقعات لهذه النقطة…", "Loading the forecast for this point…")
             ensureGrid(force = false) { map.pin?.let { updatePoint(it[0], it[1]) } }
             return
         }
@@ -509,39 +448,39 @@ class MapActivity : Activity() {
         val p = if (modes[mode].kind == 2) pos else nowPos(g)
         fun v(k: String) = g.at(k, p, lon, lat)
         val t = v("temp")
-        if (t.isNaN()) { info.text = "هذه النقطة خارج منطقة التوقعات المحمّلة."; return }
+        if (t.isNaN()) { info.text = L.t("هذه النقطة خارج منطقة التوقعات المحمّلة.", "This point is outside the forecast area loaded."); return }
         val i = floor(p).toInt().coerceIn(0, g.times.size - 1)
         clock.timeZone = TimeZone.getDefault()
         val sb = StringBuilder()
-        sb.append("هذه النقطة، ").append(clock.format(java.util.Date((g.times[i] + ((p - i) * 3600).toLong()) * 1000))).append('\n')
-        sb.append("الحرارة ${deg(t)}، والمحسوسة ${deg(v("feel"))}\n")
+        sb.append(L.t("هذه النقطة، ", "This point, ")).append(clock.format(java.util.Date((g.times[i] + ((p - i) * 3600).toLong()) * 1000))).append('\n')
+        sb.append(L.t("الحرارة ${deg(t)}، والمحسوسة ${deg(v("feel"))}\n", "Temperature ${deg(t)}, feels like ${deg(v("feel"))}\n"))
         val pr = v("precip")
         sb.append(when {
-            pr <= -0.1f -> "ثلج ${Fmt.num((-pr).toDouble())} مم/س"
-            pr >= 0.1f -> "مطر ${String.format(Locale.US, "%.1f", pr)} مم/س"
-            else -> "بلا مطر"
+            pr <= -0.1f -> L.t("ثلج ${Fmt.num((-pr).toDouble())} مم/س", "Snow ${Fmt.num((-pr).toDouble())} mm/h")
+            pr >= 0.1f -> L.t("مطر ${String.format(Locale.US, "%.1f", pr)} مم/س", "Rain ${String.format(Locale.US, "%.1f", pr)} mm/h")
+            else -> L.t("بلا مطر", "No rain")
         })
         val u = v("u"); val vv = v("v")
         val dir = (Math.toDegrees(atan2(-u.toDouble(), -vv.toDouble())) + 360) % 360
-        sb.append("، رياح ${Fmt.windDir(dir)} ${sqrt(u * u + vv * vv).roundToInt()} كم/س\n")
-        sb.append("الغيوم ${v("cloud").roundToInt()}%، الندى ${deg(v("dew"))}، الضغط ${v("pres").roundToInt()}")
+        val spd = sqrt(u * u + vv * vv).roundToInt()
+        sb.append(L.t("، رياح ${Fmt.windDir(dir)} $spd كم/س\n", ", wind ${Fmt.windDir(dir)} $spd km/h\n"))
+        sb.append(L.t("الغيوم ${v("cloud").roundToInt()}%، الندى ${deg(v("dew"))}، الضغط ${v("pres").roundToInt()}",
+            "Clouds ${v("cloud").roundToInt()}%, dew point ${deg(v("dew"))}, pressure ${v("pres").roundToInt()}"))
         val aqi = v("aqi")
-        if (!aqi.isNaN()) sb.append("، جودة الهواء ${aqi.roundToInt()}")
-        sb.append("\nاضغط هنا للإغلاق")
+        if (!aqi.isNaN()) sb.append(L.t("، جودة الهواء ${aqi.roundToInt()}", ", air quality ${aqi.roundToInt()}"))
+        sb.append(L.t("\nاضغط هنا للإغلاق", "\nTap here to close"))
         info.text = sb
     }
 
-    override fun onPause() {
-        super.onPause()
+    fun pause() {
         ui.removeCallbacks(ticker)
     }
 
-    override fun onResume() {
-        super.onResume()
+    fun resume() {
         if (playing) { ui.removeCallbacks(ticker); ui.post(ticker) }
     }
 
-    /** Colour key under the slider; low values on the right, as the page reads right to left. */
+    /** Colour key under the slider; low values come first in reading order. */
     class LegendView(ctx: Context) : View(ctx) {
         var legend: Legend? = null
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -556,11 +495,13 @@ class MapActivity : Activity() {
                 val v = lg.from + (lg.to - lg.from) * (i + 0.5f) / n
                 val col = lg.color(v)
                 p.color = if (col == 0) 0x22FFFFFF else (col or (0xFF shl 24))
-                c.drawRect(w - (i + 1) * cw, barTop, w - i * cw + 0.5f, barBot, p)
+                if (L.en) c.drawRect(i * cw, barTop, (i + 1) * cw + 0.5f, barBot, p)
+                else c.drawRect(w - (i + 1) * cw, barTop, w - i * cw + 0.5f, barBot, p)
             }
             p.textSize = dp(11f); p.color = Palette.DIM; p.textAlign = Paint.Align.CENTER
             for ((v, s) in lg.ticks) {
-                val x = (w - w * (v - lg.from) / (lg.to - lg.from)).coerceIn(dp(24f), w - dp(24f))
+                val f = w * (v - lg.from) / (lg.to - lg.from)
+                val x = (if (L.en) f else w - f).coerceIn(dp(24f), w - dp(24f))
                 c.drawText(s, x, height - dp(2f), p)
             }
         }
@@ -584,7 +525,7 @@ class MapActivity : Activity() {
             p.color = Palette.DIM; p.strokeWidth = dp(1f); p.textSize = dp(11f); p.textAlign = Paint.Align.CENTER
             if (days) {
                 val cal = java.util.Calendar.getInstance(zone)
-                val fmt = java.text.SimpleDateFormat("EEE", java.util.Locale("ar"))
+                val fmt = java.text.SimpleDateFormat("EEE", AR)
                 var t = t0
                 while (t <= t1) {
                     cal.timeInMillis = t * 1000
@@ -605,9 +546,160 @@ class MapActivity : Activity() {
         }
     }
 
+    // Built last, so every field above is ready when the first layer starts playing.
+    init {
+        val root = this
+        root.layoutDirection = L.dir
+        map = MapView(context, if (inline) 16 else 48)
+        applyTheme()
+        val place = prefs.place()
+        map.lat = place.lat; map.lon = place.lon; map.zoom = 7.0
+        map.marker = place
+        map.interactive = !inline
+        map.onPlainTap = { onOpen() }
+        map.onMoved = { ui.removeCallbacks(settle); ui.postDelayed(settle, 700) }
+        map.onTap = { lo, la -> showPoint(lo, la) }
+        root.addView(map, FrameLayout.LayoutParams(-1, -1))
+
+        // Top: back, then the layers in a row that scrolls sideways.
+        topBox = LinearLayout(context)
+        topBox.orientation = LinearLayout.VERTICAL
+        val top = LinearLayout(context)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.setPadding(dp(8f).toInt(), dp(8f).toInt(), dp(8f).toInt(), dp(4f).toInt())
+        back = pill(L.t("رجوع", "Back"))
+        back.setOnClickListener { act.finish() }
+        top.addView(back)
+        val scroll = HorizontalScrollView(context)
+        scroll.isHorizontalScrollBarEnabled = false
+        val seg = LinearLayout(context)
+        seg.orientation = LinearLayout.HORIZONTAL
+        seg.background = round(0xDD1B2538.toInt(), dp(20f))
+        modes.forEachIndexed { i, m ->
+            val t = TextView(context)
+            t.text = m.name; t.textSize = 14f; t.setTextColor(Palette.TEXT)
+            t.setPadding(dp(12f).toInt(), dp(8f).toInt(), dp(12f).toInt(), dp(8f).toInt())
+            t.setOnClickListener { setMode(i) }
+            tabs.add(t); seg.addView(t)
+        }
+        scroll.addView(seg)
+        val scLp = LinearLayout.LayoutParams(0, -2, 1f)
+        scLp.marginStart = dp(8f).toInt()
+        top.addView(scroll, scLp)
+        topBox.addView(top)
+        info = TextView(context)
+        info.setTextColor(Palette.TEXT); info.textSize = 14f
+        info.background = round(0xEE111A2B.toInt(), dp(14f))
+        info.setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
+        info.visibility = View.GONE
+        info.setOnClickListener { info.visibility = View.GONE; map.pin = null; map.invalidate() }
+        val infoLp = LinearLayout.LayoutParams(-1, -2)
+        infoLp.setMargins(dp(10f).toInt(), dp(4f).toInt(), dp(10f).toInt(), 0)
+        topBox.addView(info, infoLp)
+        root.addView(topBox, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+
+        // Side: zoom, my place, light or dark map.
+        side = LinearLayout(context)
+        side.orientation = LinearLayout.VERTICAL
+        for ((label, act) in listOf<Pair<String, () -> Unit>>(
+            "+" to { map.zoomAt(map.zoom + 1, map.width / 2f, map.height / 2f); settle.run() },
+            "−" to { map.zoomAt(map.zoom - 1, map.width / 2f, map.height / 2f); settle.run() },
+            "◎" to { map.lat = place.lat; map.lon = place.lon; map.zoom = 7.0; map.invalidate(); settle.run() },
+            "◐" to { prefs.mapLight = !prefs.mapLight; applyTheme(); if (modes[mode].kind == 1) loadSat() },
+        )) {
+            val bt = pill(label)
+            bt.textSize = 20f
+            bt.setOnClickListener { act() }
+            val lp = LinearLayout.LayoutParams(dp(48f).toInt(), dp(48f).toInt())
+            lp.topMargin = dp(8f).toInt()
+            side.addView(bt, lp)
+        }
+        val sideLp = FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)
+        sideLp.marginStart = dp(10f).toInt()
+        root.addView(side, sideLp)
+
+        // Bottom: play, time, now, slider, colour key.
+        bottom = LinearLayout(context)
+        bottom.orientation = LinearLayout.VERTICAL
+        bottom.background = round(0xEE111A2B.toInt(), dp(18f))
+        bottom.setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
+        val row = LinearLayout(context)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        play = pill("❚❚")
+        play.setOnClickListener { setPlaying(!playing) }
+        row.addView(play)
+        timeText = TextView(context)
+        timeText.setTextColor(Palette.TEXT); timeText.textSize = 16f
+        timeText.gravity = Gravity.CENTER
+        row.addView(timeText, LinearLayout.LayoutParams(0, -2, 1f))
+        val nowBt = pill(L.t("الآن", "Now"))
+        nowBt.setTextColor(0xFF7FB2FF.toInt())
+        nowBt.setOnClickListener { setPlaying(false); goNow() }
+        row.addView(nowBt)
+        bottom.addView(row)
+        seek = SeekBar(context)
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, v: Int, user: Boolean) {
+                if (user) { pos = v / STEPS.toFloat(); show() }
+            }
+            override fun onStartTrackingTouch(s: SeekBar) = setPlaying(false)
+            override fun onStopTrackingTouch(s: SeekBar) {}
+        })
+        bottom.addView(seek, LinearLayout.LayoutParams(-1, dp(36f).toInt()))
+        ticks = TicksView(context, seek)
+        bottom.addView(ticks, LinearLayout.LayoutParams(-1, dp(20f).toInt()))
+        legend = LegendView(context)
+        bottom.addView(legend, LinearLayout.LayoutParams(-1, dp(34f).toInt()))
+        note = TextView(context)
+        note.setTextColor(Palette.DIM); note.textSize = 11f
+        bottom.addView(note)
+        val botLp = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+        botLp.setMargins(dp(10f).toInt(), 0, dp(10f).toInt(), dp(12f).toInt())
+        root.addView(bottom, botLp)
+
+        if (inline) arrangeInline()
+        setMode(prefs.mapLayer.coerceIn(0, modes.size - 1))
+    }
+
     companion object {
         /** Slider steps per hour or per picture. */
         const val STEPS = 20
+
+        // Shared by the small and the full map, so each picture loop and forecast is downloaded once.
+        private var radar: List<Frame> = emptyList()
+        private var radarAt = 0L
+        private var sat: List<Frame> = emptyList()
+        private var satAt = 0L
+        private var satLight: Boolean? = null
+        private var shared: Grid? = null
+    }
+}
+
+/** The full-screen map. */
+class MapActivity : Activity() {
+    private lateinit var panel: MapPanel
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        window.statusBarColor = 0xFF0E1422.toInt()
+        window.navigationBarColor = 0xFF0E1422.toInt()
+        panel = MapPanel(this, false)
+        setContentView(panel)
+        val i = intent
+        if (i.hasExtra("lat")) panel.showCheck(i.getDoubleExtra("lat", 0.0), i.getDoubleExtra("lon", 0.0))
+    }
+
+    override fun onPause() { super.onPause(); panel.pause() }
+    override fun onResume() { super.onResume(); panel.resume() }
+
+    companion object {
+        fun open(a: Activity, lat: Double? = null, lon: Double? = null) {
+            val i = Intent(a, MapActivity::class.java)
+            if (lat != null && lon != null) { i.putExtra("lat", lat); i.putExtra("lon", lon) }
+            a.startActivity(i)
+        }
     }
 }
 
