@@ -1,69 +1,63 @@
 'use strict';
-// Sahab, web version: forecast for a place, and an animated weather map.
-// Data: Open-Meteo (forecast, air quality, place search), RainViewer (radar),
-// EUMETSAT Meteosat (satellite pictures), OpenStreetMap (map).
+// Sahab, web version: forecast for a place, alerts and advice, a log of every check, and an animated weather map.
+// Data: Open-Meteo (forecast, air quality, place search), OpenStreetMap Nominatim (place names),
+// RainViewer (radar), EUMETSAT Meteosat (satellite pictures), OpenStreetMap (map).
 {
 const $ = id => document.getElementById(id);
-const AR = 'ar-u-nu-latn';
-const AMMAN = { name: 'عمّان', lat: 31.9539, lon: 35.9106 };
 const store = {
   get(k, d) { try { const v = localStorage.getItem('sahab.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('sahab.' + k, JSON.stringify(v)); } catch (e) { } },
 };
+// Language: Arabic or English, chosen in the menu. Arabic is the default on an Arabic phone.
+const LANG = store.get('lang', (navigator.language || 'ar').toLowerCase().startsWith('ar') ? 'ar' : 'en');
+const S = SAHAB_TEXT[LANG] || SAHAB_TEXT.ar;
+const RTL = LANG === 'ar';
+const LOC = RTL ? 'ar-u-nu-latn' : 'en-US';
+document.documentElement.lang = LANG;
+document.documentElement.dir = RTL ? 'rtl' : 'ltr';
+document.title = S.appName;
+const AMMAN = { key: 'amman', name: S.amman, lat: 31.9539, lon: 35.9106 };
+const pname = p => (p.key === 'amman' || p.name === 'عمّان' || p.name === 'Amman') ? S.amman : p.name;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const r0 = v => Math.round(v);
 const deg = v => (v == null || isNaN(v)) ? '—' : r0(v) + '°';
+const SEP = RTL ? '، ' : ', ';
 
 // ---------- Weather words ----------
-const WMO = {
-  0: 'صافٍ', 1: 'صافٍ غالباً', 2: 'غائم جزئياً', 3: 'غائم', 45: 'ضباب', 48: 'ضباب متجمد',
-  51: 'رذاذ خفيف', 53: 'رذاذ', 55: 'رذاذ كثيف', 56: 'رذاذ متجمد', 57: 'رذاذ متجمد',
-  61: 'مطر خفيف', 63: 'مطر معتدل', 65: 'مطر غزير', 66: 'مطر متجمد', 67: 'مطر متجمد',
-  71: 'ثلج خفيف', 73: 'ثلج', 75: 'ثلج كثيف', 77: 'حبيبات ثلج', 80: 'زخات مطر خفيفة',
-  81: 'زخات مطر', 82: 'زخات مطر غزيرة', 85: 'زخات ثلج', 86: 'زخات ثلج', 95: 'عاصفة رعدية',
-  96: 'عاصفة رعدية مع برد', 99: 'عاصفة رعدية مع برد',
-};
+const WMO = S.wmo;
 const kind = c => c === 0 ? 'clear' : c === 1 ? 'few' : c === 2 ? 'partly' : c === 3 ? 'cloudy'
   : (c === 45 || c === 48) ? 'fog' : [51, 53, 55].includes(c) ? 'drizzle' : [56, 57, 66, 67].includes(c) ? 'sleet'
   : [61, 63, 80, 81].includes(c) ? 'rain' : [65, 82].includes(c) ? 'heavy' : [71, 73, 75, 77, 85, 86].includes(c) ? 'snow'
   : [95, 96, 99].includes(c) ? 'thunder' : 'cloudy';
-const WIND_DIR = ['شمالية', 'شمالية شرقية', 'شرقية', 'جنوبية شرقية', 'جنوبية', 'جنوبية غربية', 'غربية', 'شمالية غربية'];
-const windDir = d => isNaN(d) ? '' : WIND_DIR[Math.floor(((d + 22.5) % 360) / 45)];
+const windDir = d => isNaN(d) ? '' : S.windDirs[Math.floor(((d + 22.5) % 360) / 45)];
 function fmtTime(t, tz, opts) {
-  return new Intl.DateTimeFormat(AR, Object.assign({ timeZone: tz || undefined }, opts)).format(new Date(t * 1000));
+  return new Intl.DateTimeFormat(LOC, Object.assign({ timeZone: tz || undefined }, opts)).format(new Date(t * 1000));
 }
 const hhmm = (t, tz) => fmtTime(t, tz, { hour: 'numeric', minute: '2-digit' });
-function ago(sec) {
-  const m = Math.floor(sec / 60);
-  return m < 1 ? 'الآن' : m < 60 ? `قبل ${m} د` : `قبل ${Math.floor(m / 60)} س`;
-}
+function ago(sec) { const m = Math.floor(sec / 60); return S.ago(m, Math.floor(m / 60)); }
 function rateWord(mmQuarter, snow) {
   const r = mmQuarter * 4;
-  if (snow) return r < 0.5 ? 'ثلج خفيف' : r < 2.5 ? 'ثلج' : 'ثلج كثيف';
-  return r < 0.5 ? 'رذاذ' : r < 2.5 ? 'مطر خفيف' : r < 7.6 ? 'مطر معتدل' : 'مطر غزير';
+  if (snow) return r < 0.5 ? S.lightSnow : r < 2.5 ? S.snow : S.heavySnow;
+  return r < 0.5 ? S.drizzle : r < 2.5 ? S.lightRain : r < 7.6 ? S.modRain : S.heavyRain;
 }
 const WET = 0.05;
-function minutesWord(sec) {
-  const m = Math.round(sec / 60 / 5) * 5;
-  return m <= 5 ? 'خلال دقائق' : m < 60 ? `بعد نحو ${m} دقيقة` : m < 75 ? 'بعد نحو ساعة' : `بعد نحو ساعة و${m - 60} دقيقة`;
-}
+const minutesWord = sec => S.inMinutes(Math.round(sec / 60 / 5) * 5);
 function nextHours(f, now) {
   const ahead = f.quarters.filter(q => q.t + 900 > now).slice(0, 8);
-  if (!ahead.length) return ['لا تتوفر بيانات الساعتين القادمتين', false];
+  if (!ahead.length) return [S.noNextData, false];
   const snow = ahead.some(q => kind(q.code) === 'snow') || kind(f.cur.code) === 'snow';
   const wetNow = f.cur.precip > 0.05 || ahead[0].precip >= WET;
   if (!wetNow) {
     const i = ahead.findIndex(q => q.precip >= WET);
-    if (i < 0) return ['لا مطر متوقع خلال الساعتين القادمتين', false];
+    if (i < 0) return [S.dryNext, false];
     const rest = ahead.slice(i);
     const stop = rest.findIndex(q => q.precip < WET);
-    const tail = stop > 0 ? `، ويستمر نحو ${stop * 15} دقيقة` : '';
-    return [`${rateWord(Math.max(...rest.map(q => q.precip)), snow)} يبدأ ${minutesWord(ahead[i].t - now)}${tail}`, true];
+    return [S.starts(rateWord(Math.max(...rest.map(q => q.precip)), snow), minutesWord(ahead[i].t - now), stop > 0 ? stop * 15 : 0), true];
   }
   const stop = ahead.findIndex(q => q.precip < WET);
   const word = rateWord(Math.max(...ahead.map(q => q.precip)), snow);
-  if (stop < 0) return [`${word} مستمر خلال الساعتين القادمتين`, true];
-  return [`${word} يتوقف ${minutesWord(ahead[stop].t - now)}`, true];
+  if (stop < 0) return [S.continues(word), true];
+  return [S.stops(word, minutesWord(ahead[stop].t - now)), true];
 }
 function quarterIsEstimate(lat, lon) {
   const na = lat >= 20 && lat <= 62 && lon >= -135 && lon <= -52;
@@ -122,11 +116,12 @@ async function fetchForecast(p) {
     '&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl' +
     '&minutely_15=precipitation,weather_code&forecast_minutely_15=12&past_minutely_15=1' +
     '&hourly=temperature_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,uv_index,is_day&forecast_hours=48&past_hours=1' +
-    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,snowfall_sum,precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max' +
     '&forecast_days=10&timezone=auto&timeformat=unixtime&wind_speed_unit=kmh';
   const o = await getJSON(url);
   const c = o.current, m = o.minutely_15 || { time: [] }, h = o.hourly, d = o.daily;
   const n = v => v == null ? NaN : v;
+  const dv = (k, i) => n((d[k] || [])[i]);
   return {
     tz: o.timezone, fetched: Date.now(),
     cur: {
@@ -141,15 +136,16 @@ async function fetchForecast(p) {
       wind: n(h.wind_speed_10m[i]), uv: n(h.uv_index[i]), day: h.is_day[i] === 1,
     })),
     days: d.time.map((t, i) => ({
-      t, code: d.weather_code[i], max: n(d.temperature_2m_max[i]), min: n(d.temperature_2m_min[i]),
-      precip: d.precipitation_sum[i] || 0, prob: d.precipitation_probability_max[i] || 0,
-      rise: d.sunrise[i], set: d.sunset[i], uv: n(d.uv_index_max[i]), wind: n(d.wind_speed_10m_max[i]),
+      t, code: d.weather_code[i], max: dv('temperature_2m_max', i), min: dv('temperature_2m_min', i),
+      feelMax: dv('apparent_temperature_max', i), feelMin: dv('apparent_temperature_min', i),
+      precip: d.precipitation_sum[i] || 0, snow: dv('snowfall_sum', i) || 0, prob: d.precipitation_probability_max[i] || 0,
+      rise: d.sunrise[i], set: d.sunset[i], uv: dv('uv_index_max', i), wind: dv('wind_speed_10m_max', i), gust: dv('wind_gusts_10m_max', i),
     })),
   };
 }
 
 // ---------- Places ----------
-let places = store.get('places', [{ gps: true, name: 'موقعي' }, AMMAN]);
+let places = store.get('places', [{ gps: true, name: 'gps' }, AMMAN]);
 let sel = store.get('sel', 0);
 let gpsPlace = store.get('gps', null);
 const place = () => { const p = places[Math.min(sel, places.length - 1)]; return p.gps ? (gpsPlace || AMMAN) : p; };
@@ -158,72 +154,207 @@ function locate() {
   return new Promise(res => {
     if (!navigator.geolocation) return res(null);
     navigator.geolocation.getCurrentPosition(
-      pos => res({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
-      () => res(null), { enableHighAccuracy: false, timeout: 12000, maximumAge: 10 * 60000 });
+      pos => res({ lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy }),
+      () => res(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 5 * 60000 });
   });
 }
 
+// The neighbourhood and town for a point, from OpenStreetMap. Kept on the phone so each spot is looked up once.
 async function nameFor(lat, lon) {
-  // Open-Meteo has no reverse lookup, so take the nearest town from a search of nearby names.
+  const key = 'geo:' + LANG + ':' + lat.toFixed(3) + ',' + lon.toFixed(3);
+  const kept = store.get(key, null);
+  if (kept) return kept;
   try {
-    const o = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${f4(lat)}&longitude=${f4(lon)}&current=is_day&timezone=auto`);
-    const tz = o.timezone || '';
-    return tz.split('/').pop().replace(/_/g, ' ') || 'موقعي';
-  } catch (e) { return 'موقعي'; }
+    const o = await getJSON('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=' + lat.toFixed(5) + '&lon=' + lon.toFixed(5) + '&accept-language=' + LANG, 12000);
+    const a = o.address || {};
+    const local = a.neighbourhood || a.suburb || a.quarter || a.hamlet || a.village || a.city_district;
+    const town = a.city || a.town || a.village || a.municipality || a.county || a.state;
+    const name = [local, town].filter((v, i, arr) => v && arr.indexOf(v) === i).join(SEP) || null;
+    if (name) store.set(key, name);
+    return name;
+  } catch (e) { return null; }
+}
+const coords = (lat, lon) => lat.toFixed(4) + ', ' + lon.toFixed(4);
+
+// ---------- Which phone ----------
+// Safari on iPhone says only "iPhone". Chrome on Android can tell the model number when asked.
+const MODELS = { 'SM-S938': 'Samsung Galaxy S25 Ultra', 'SM-S936': 'Samsung Galaxy S25+', 'SM-S931': 'Samsung Galaxy S25', 'SM-S928': 'Samsung Galaxy S24 Ultra', 'SM-S918': 'Samsung Galaxy S23 Ultra' };
+let DEVICE = (() => {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+  const m = /Android[^;)]*;\s*([^;)]+?)(?:\s+Build|\))/.exec(ua);
+  if (m && m[1] !== 'K') return m[1];
+  if (/Android/.test(ua)) return 'Android';
+  if (/Macintosh/.test(ua)) return 'Mac';
+  if (/Windows/.test(ua)) return 'Windows';
+  return 'Browser';
+})();
+if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+  navigator.userAgentData.getHighEntropyValues(['model']).then(v => {
+    if (!v.model) return;
+    const k = Object.keys(MODELS).find(p => v.model.startsWith(p));
+    DEVICE = k ? MODELS[k] + ' (' + v.model + ')' : v.model;
+  }).catch(() => { });
+}
+
+// ---------- Log of checks, kept on this phone ----------
+let checks = store.get('checks', []);
+function logCheck(p0, p, f) {
+  const e = { t: Date.now(), name: pname(p), lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5), gps: !!p0.gps && !!gpsPlace, acc: p0.gps && gpsPlace ? r0(gpsPlace.acc || 0) : null, device: DEVICE, temp: r0(f.cur.temp), code: f.cur.code };
+  const last = checks[0];
+  // A refresh within a minute at the same spot replaces the last line rather than adding one.
+  if (last && e.t - last.t < 60000 && Math.abs(last.lat - e.lat) < 0.001 && Math.abs(last.lon - e.lon) < 0.001) checks[0] = e; else checks.unshift(e);
+  checks = checks.slice(0, 500);
+  store.set('checks', checks);
+}
+const whenLocal = t => new Intl.DateTimeFormat(LOC, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(t));
+function checkLine(e) {
+  const how = e.gps ? S.gpsWord + (e.acc ? ' ±' + e.acc + ' m' : '') : S.savedPlace;
+  return whenLocal(e.t) + ' · ' + e.name + ' · ' + coords(e.lat, e.lon) + ' (' + how + ') · ' + e.device + ' · ' + e.temp + '° ' + (WMO[e.code] || '');
 }
 
 // ---------- Home screen ----------
 let fc = null;
 
 async function refresh() {
-  $('updated').textContent = 'جارٍ التحديث…';
+  $('updated').textContent = S.updating;
   const p0 = places[Math.min(sel, places.length - 1)];
   if (p0.gps) {
     const g = await locate();
     if (g) {
-      const known = gpsPlace && Math.abs(gpsPlace.lat - g.lat) < 0.02 && Math.abs(gpsPlace.lon - g.lon) < 0.02;
-      gpsPlace = { name: known ? gpsPlace.name : await nameFor(g.lat, g.lon), lat: g.lat, lon: g.lon };
+      const known = gpsPlace && gpsPlace.lang === LANG && gpsPlace.name && Math.abs(gpsPlace.lat - g.lat) < 0.003 && Math.abs(gpsPlace.lon - g.lon) < 0.003;
+      gpsPlace = { name: known ? gpsPlace.name : (await nameFor(g.lat, g.lon)) || coords(g.lat, g.lon), lat: g.lat, lon: g.lon, acc: g.acc, lang: LANG, at: Date.now() };
       store.set('gps', gpsPlace);
     }
   }
   const p = place();
-  $('placeBtn').textContent = p0.gps ? (gpsPlace ? '📍 ' + gpsPlace.name : 'عمّان (الموقع غير متاح)') : p.name;
+  $('placeBtn').textContent = p0.gps ? (gpsPlace ? '📍 ' + gpsPlace.name : S.noLocation) : pname(p);
   try {
     fc = await fetchForecast(p);
     store.set('fc:' + f4(p.lat) + f4(p.lon), fc);
+    logCheck(p0, p, fc);
   } catch (e) {
     fc = store.get('fc:' + f4(p.lat) + f4(p.lon), null);
-    if (!fc) { $('updated').textContent = 'تعذّر التحميل. اضغط للمحاولة مجدداً.'; return; }
+    if (!fc) { $('updated').textContent = S.loadFailed; return; }
   }
   render();
 }
 
 function render() {
-  const f = fc, now = Date.now() / 1000, p = place();
-  $('updated').textContent = 'آخر تحديث ' + hhmm(f.fetched / 1000, f.tz) + ' · اضغط للتحديث';
+  const f = fc, now = Date.now() / 1000, p = place(), p0 = places[Math.min(sel, places.length - 1)];
+  $('updated').textContent = S.updated(hhmm(f.fetched / 1000, f.tz));
   $('temp').textContent = deg(f.cur.temp);
   $('cond').textContent = WMO[f.cur.code] || '';
   const d0 = f.days[0];
-  $('feel').textContent = `المحسوسة ${deg(f.cur.feel)} · العظمى ${deg(d0.max)} · الصغرى ${deg(d0.min)}`;
+  $('feel').textContent = S.feelLine(deg(f.cur.feel), deg(d0.max), deg(d0.min));
   drawSymbol($('sym'), kind(f.cur.code), f.cur.day);
+  skyTheme(kind(f.cur.code), f.cur.day, f.cur.temp);
+  renderAlerts(f);
+  // Where this check was made.
+  const gps = p0.gps && gpsPlace;
+  $('checked').innerHTML = `<span class="pin">${ICON.pin}</span><span><b>${esc(S.checkedAt)}:</b> ${esc(pname(p))}<br><span class="dim">${coords(p.lat, p.lon)}` +
+    (gps && gpsPlace.acc ? ' · ' + esc(S.accuracy(r0(gpsPlace.acc))) : '') + ' · ' + esc(whenLocal(f.fetched)) + ' · ' + esc(DEVICE) + '</span></span>';
+  placeMarkerAt(p);
+  renderAdvice(f, now);
   const [txt] = nextHours(f, now);
   $('next').textContent = txt;
-  $('nextNote').textContent = quarterIsEstimate(p.lat, p.lon)
-    ? 'في هذه المنطقة، المطر كل ربع ساعة تقدير محسوب من التوقعات الساعية.' : '';
+  $('nextNote').textContent = quarterIsEstimate(p.lat, p.lon) ? S.estimateNote : '';
   drawNext(f, now);
-  let today = 'اليوم ' + (WMO[d0.code] || '') + `، العظمى ${deg(d0.max)} والصغرى ${deg(d0.min)}`;
-  if (d0.prob >= 20) today += `، واحتمال المطر ${d0.prob}%`;
-  $('today').textContent = today;
+  $('today').textContent = S.todayLine(WMO[d0.code] || '', deg(d0.max), deg(d0.min), d0.prob >= 20 ? d0.prob : 0);
   drawHourly(f, now);
   renderDays(f);
   const c = f.cur;
   const rows = [
-    ['الرطوبة', c.hum + '%'], ['الرياح', `${windDir(c.dir)} ${r0(c.wind)} كم/س`],
-    ['الهبّات', `${r0(c.gust)} كم/س`], ['الضغط', `${r0(c.pres)} هيكتوباسكال`],
-    ['الغيوم', c.cloud + '%'], ['الأشعة فوق البنفسجية اليوم', isNaN(d0.uv) ? '—' : r0(d0.uv)],
-    ['الشروق', hhmm(d0.rise, f.tz)], ['الغروب', hhmm(d0.set, f.tz)],
+    [S.humidity, c.hum + '%'], [S.wind, `${windDir(c.dir)} ${r0(c.wind)} ${S.kmh}`],
+    [S.gusts, `${r0(c.gust)} ${S.kmh}`], [S.pressure, `${r0(c.pres)} ${S.hpa}`],
+    [S.clouds, c.cloud + '%'], [S.uvToday, isNaN(d0.uv) ? '—' : r0(d0.uv)],
+    [S.sunrise, hhmm(d0.rise, f.tz)], [S.sunset, hhmm(d0.set, f.tz)],
   ];
   $('details').innerHTML = rows.map(([a, b]) => `<div><span>${esc(a)}</span>${esc(b)}</div>`).join('');
+}
+
+// ---------- Colours of the page, from the sky ----------
+function skyTheme(k, day, temp) {
+  let a, b, acc;
+  if (!day) [a, b, acc] = (k === 'clear' || k === 'few') ? ['#0c1744', '#3a1f6b', '#a98bff'] : ['#141d36', '#33405f', '#8fb0ff'];
+  else if (k === 'thunder') [a, b, acc] = ['#2b2152', '#5a2f7c', '#ffd23f'];
+  else if (k === 'snow' || k === 'sleet') [a, b, acc] = ['#3e5f99', '#8a9fd0', '#e8f2ff'];
+  else if (k === 'rain' || k === 'heavy' || k === 'drizzle') [a, b, acc] = ['#1d3a6b', '#3a63a8', '#7fd0ff'];
+  else if (k === 'fog') [a, b, acc] = ['#56667c', '#2f3b4e', '#d8e2ee'];
+  else if (k === 'cloudy') [a, b, acc] = ['#3f6290', '#22365a', '#9ccaff'];
+  else if (temp >= 33) [a, b, acc] = ['#f27a3a', '#c8325c', '#ffe066'];
+  else if (temp >= 24) [a, b, acc] = ['#1f86ec', '#f08a3c', '#ffd23f'];
+  else [a, b, acc] = ['#1872e0', '#22b8cf', '#ffd23f'];
+  const r = document.documentElement.style;
+  r.setProperty('--bg1', a); r.setProperty('--bg2', b); r.setProperty('--accent', acc);
+  document.querySelector('meta[name=theme-color]').setAttribute('content', a);
+}
+
+// ---------- Icons (drawn for this app) ----------
+const svg = (body, fill) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="${fill ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const ICON = {
+  pin: svg('<path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/>'),
+  coat: svg('<path d="M9 3l3 2.5L15 3l4.5 2.5-1.5 4.5v11H6V10L4.5 5.5z"/><path d="M12 5.5V21M9 13h1.5M13.5 13H15"/>'),
+  umbrella: svg('<path d="M3 12a9 9 0 0 1 18 0z"/><path d="M12 3v-.5M12 12v6.5a2 2 0 0 0 4 0"/>'),
+  sun: svg('<rect x="3.5" y="9" width="8" height="12" rx="2"/><path d="M5.5 9V6.5h4V9M5.5 14h4"/><circle cx="17.5" cy="6.5" r="2.4"/><path d="M17.5 1.8v.8M17.5 10.4v.8M12.8 6.5h.8M21.4 6.5h.8M14.2 3.2l.6.6M20.2 9.2l.6.6M20.8 3.2l-.6.6"/>'),
+  snow: svg('<path d="M12 2.5v19M3.8 7.25l16.4 9.5M3.8 16.75l16.4-9.5M9.5 4l2.5 2 2.5-2M9.5 20l2.5-2 2.5 2"/>'),
+  rain: svg('<path d="M7 3.5c-3 4.6-3 7 0 7s3-2.4 0-7zM16.5 7c-3 4.6-3 7 0 7s3-2.4 0-7zM9.5 13.5c-3 4.6-3 7 0 7s3-2.4 0-7z"/>'),
+  storm: svg('<path d="M13 2L5 13.5h6L10 22l8-12h-6z"/>'),
+  heat: svg('<path d="M10 4.5a2 2 0 0 1 4 0v9.8a4.2 4.2 0 1 1-4 0z"/><path d="M12 9.5v7.5M17.5 4h3M17.5 8h3"/>'),
+  frost: svg('<path d="M10 4.5a2 2 0 0 1 4 0v9.8a4.2 4.2 0 1 1-4 0z"/><path d="M12 15v2M18 5l3 3M21 5l-3 3"/>'),
+  wind: svg('<path d="M3 8.5h11a3 3 0 1 0-3-3M3 12.5h15.5a3 3 0 1 1-3 3M3 16.5h7"/>'),
+  ok: svg('<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/>'),
+  expand: svg('<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>'),
+};
+
+// ---------- Alerts for the next three days ----------
+const dayWord = (f, i) => i === 0 ? (RTL ? S.today : S.today.toLowerCase()) : i === 1 ? (RTL ? S.tomorrow : S.tomorrow.toLowerCase())
+  : (RTL ? 'يوم ' : 'on ') + fmtTime(f.days[i].t, f.tz, { weekday: 'long' });
+function alertsFor(f) {
+  const out = [];
+  f.days.slice(0, 3).forEach((d, i) => {
+    const w = dayWord(f, i);
+    const hrs = f.hours.filter(h => h.t >= d.t && h.t < d.t + 86400);
+    const peak = hrs.length ? Math.max(...hrs.map(h => h.precip)) : 0;
+    const k = kind(d.code);
+    const prob = d.prob >= 10 ? d.prob : 0;
+    if (d.snow >= 0.5 || (k === 'snow' && d.prob >= 30)) out.push({ red: d.snow >= 5 || d.prob >= 60, icon: 'snow', text: S.alertSnow(w, prob, d.snow >= 0.5 ? (Math.round(d.snow * 2) / 2) : 0) });
+    else if (d.precip >= 15 || peak >= 6) out.push({ red: d.precip >= 25 || peak >= 10, icon: 'rain', text: S.alertRain(w, prob, r0(d.precip)) });
+    if (k === 'thunder') out.push({ red: d.prob >= 60, icon: 'storm', text: S.alertStorm(w, prob) });
+    if (d.max >= 40) out.push({ red: true, icon: 'heat', text: S.alertHeat(w, deg(d.max)) });
+    else if (d.max >= 35) out.push({ red: false, icon: 'heat', text: S.alertHot(w, deg(d.max)) });
+    if (d.min <= 0) out.push({ red: d.min <= -3, icon: 'frost', text: S.alertFrost(w, deg(d.min)) });
+    if (d.gust >= 60) out.push({ red: d.gust >= 80, icon: 'wind', text: S.alertWind(w, r0(d.gust)) });
+  });
+  return out;
+}
+function renderAlerts(f) {
+  const a = alertsFor(f);
+  $('alerts').innerHTML = a.length
+    ? a.map(x => `<div class="alert ${x.red ? 'red' : 'orange'}">${ICON[x.icon]}<span>${esc(x.text)}</span></div>`).join('')
+    : `<div class="alert calm">${ICON.ok}<span>${esc(S.noAlerts)}</span></div>`;
+}
+
+// ---------- Advice: clothes, umbrella, sunscreen ----------
+function renderAdvice(f, now) {
+  const next = f.hours.filter(h => h.t + 3600 > now).slice(0, 12);
+  const feels = next.map(h => h.feel).filter(v => !isNaN(v));
+  const lo = feels.length ? Math.min(...feels) : f.cur.feel, hi = feels.length ? Math.max(...feels) : f.cur.feel;
+  const ci = lo <= 0 ? 0 : lo <= 7 ? 1 : lo <= 13 ? 2 : hi >= 27 ? 5 : lo <= 19 ? 3 : 4;
+  const snowSoon = next.some(h => kind(h.code) === 'snow');
+  const clothes = S.clothes[ci] + (snowSoon ? SEP + S.snowBoots : '');
+  const prob = next.length ? Math.max(...next.map(h => h.prob)) : 0;
+  const sum = next.reduce((s, h) => s + h.precip, 0);
+  const wet = prob >= 40 || sum >= 1;
+  const uvs = next.filter(h => h.day).map(h => h.uv).filter(v => !isNaN(v));
+  const uv = uvs.length ? Math.max(...uvs) : (isNaN(f.days[0].uv) ? 0 : f.days[0].uv);
+  const tiles = [
+    { icon: 'coat', red: lo <= 7 || hi >= 33, title: clothes, sub: S.clothesFor(deg(lo), deg(hi)) },
+    { icon: 'umbrella', red: wet, title: wet ? S.umbrellaYes(prob) : S.umbrellaNo, sub: sum >= 0.1 ? sum.toFixed(1) + ' ' + S.mm : '' },
+    { icon: 'sun', red: uv >= 3, title: uv >= 3 ? S.sunYes(r0(uv)) : S.sunNo, sub: '' },
+  ];
+  $('advice').innerHTML = tiles.map(t => `<div class="tip${t.red ? ' red' : ''}"><i>${ICON[t.icon]}</i><div><b>${esc(t.title)}</b>${t.sub ? `<span>${esc(t.sub)}</span>` : ''}</div></div>`).join('');
 }
 
 function fitCanvas(cv, w, h) {
@@ -234,84 +365,85 @@ function fitCanvas(cv, w, h) {
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
   return x;
 }
+const FONT = '-apple-system, "SF Pro Text", "SF Arabic", Roboto, "Noto Sans Arabic", sans-serif';
 
-// Rain over the next two hours; now is on the right.
+// Rain over the next two hours. Now is at the start of the line: the right in Arabic, the left in English.
 function drawNext(f, now) {
   const cv = $('nextChart');
-  const w = cv.parentElement.clientWidth - 28, h = 130;
+  const w = cv.parentElement.clientWidth - 42, h = 130;
   const x = fitCanvas(cv, w, h);
   const top = 8, bot = h - 22, span = 7200;
   const lvl = mm => Math.min(1, Math.sqrt(mm * 4 / 12));
-  x.strokeStyle = 'rgba(255,255,255,.2)'; x.fillStyle = '#a6b1c2'; x.font = '11px sans-serif'; x.textAlign = 'left';
-  [['خفيف', 0.5], ['معتدل', 2.5], ['غزير', 7.6]].forEach(([s, r]) => {
+  const px = t => { const fr = Math.min(span, Math.max(0, t - now)) / span; return RTL ? w - w * fr : w * fr; };
+  x.strokeStyle = 'rgba(255,255,255,.22)'; x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '12px ' + FONT; x.textAlign = RTL ? 'left' : 'right';
+  [[S.light, 0.5], [S.moderate, 2.5], [S.heavy, 7.6]].forEach(([s, r]) => {
     const y = bot - (bot - top) * lvl(r / 4);
     x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke();
-    x.fillText(s, 2, y - 3);
+    x.fillText(s, RTL ? 2 : w - 2, y - 3);
   });
-  const px = t => w - w * Math.min(span, Math.max(0, t - now)) / span;
   const pts = f.quarters.filter(q => q.t + 900 > now - 900).map(q => [px(q.t + 450), bot - (bot - top) * lvl(q.precip)]);
   if (pts.length) {
-    x.beginPath(); x.moveTo(w, bot);
+    x.beginPath(); x.moveTo(RTL ? w : 0, bot);
     pts.forEach(([a, b]) => x.lineTo(a, b));
     x.lineTo(pts[pts.length - 1][0], bot); x.closePath();
     const g = x.createLinearGradient(0, top, 0, bot);
-    g.addColorStop(0, 'rgba(90,167,255,.95)'); g.addColorStop(1, 'rgba(90,167,255,.35)');
+    g.addColorStop(0, 'rgba(127,208,255,.95)'); g.addColorStop(1, 'rgba(127,208,255,.3)');
     x.fillStyle = g; x.fill();
   }
-  x.fillStyle = '#a6b1c2'; x.textAlign = 'center';
-  ['الآن', '30 د', '60 د', '90 د', '120 د'].forEach((s, i) => x.fillText(s, Math.min(w - 14, Math.max(14, w - w * i / 4)), h - 4));
+  x.fillStyle = 'rgba(255,255,255,.7)'; x.textAlign = 'center';
+  [0, 30, 60, 90, 120].forEach(m => x.fillText(S.minLabel(m), Math.min(w - 16, Math.max(16, px(now + m * 60))), h - 4));
 }
 
 function drawHourly(f, now) {
   const cv = $('hourly');
   const hrs = f.hours.filter(h => h.t + 3600 > now).slice(0, 48);
-  const col = 58, w = hrs.length * col, h = 190;
+  const col = 55, w = hrs.length * col, h = 190;
   const x = fitCanvas(cv, w, h);
   const temps = hrs.map(h => h.temp);
   const lo = Math.min(...temps), hi = Math.max(...temps) + 0.01;
-  const cx = i => w - (i + 0.5) * col;
+  const cx = i => RTL ? w - (i + 0.5) * col : (i + 0.5) * col;
   x.textAlign = 'center';
   let lastDay = null;
   hrs.forEach((hr, i) => {
     const day = fmtTime(hr.t, f.tz, { weekday: 'long' });
     if (lastDay && day !== lastDay) {
-      x.strokeStyle = 'rgba(255,255,255,.2)'; x.beginPath(); x.moveTo(cx(i) + col / 2, 0); x.lineTo(cx(i) + col / 2, h); x.stroke();
-      x.fillStyle = '#a6b1c2'; x.font = '10px sans-serif'; x.textAlign = 'right'; x.fillText(day, cx(i) + col / 2 - 3, 10); x.textAlign = 'center';
+      const edge = cx(i) + (RTL ? 1 : -1) * col / 2;
+      x.strokeStyle = 'rgba(255,255,255,.25)'; x.beginPath(); x.moveTo(edge, 0); x.lineTo(edge, h); x.stroke();
+      x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '11px ' + FONT; x.textAlign = RTL ? 'right' : 'left'; x.fillText(day, edge + (RTL ? -3 : 3), 10); x.textAlign = 'center';
     }
     lastDay = day;
-    x.fillStyle = i === 0 ? '#f2f5fa' : '#a6b1c2'; x.font = '13px sans-serif';
-    x.fillText(i === 0 ? 'الآن' : fmtTime(hr.t, f.tz, { hour: 'numeric' }), cx(i), 28);
+    x.fillStyle = i === 0 ? '#fff' : 'rgba(255,255,255,.72)'; x.font = (i === 0 ? '600 ' : '') + '13px ' + FONT;
+    x.fillText(i === 0 ? S.now : fmtTime(hr.t, f.tz, { hour: 'numeric' }), cx(i), 28);
     drawSymbolAt(x, kind(hr.code), hr.day, cx(i), 54, 30);
   });
   const ty = t => 150 - 60 * (t - lo) / (hi - lo);
-  x.lineWidth = 2.5; x.strokeStyle = 'rgba(255,255,255,.7)'; x.beginPath();
+  x.lineWidth = 2.5; x.strokeStyle = 'rgba(255,255,255,.75)'; x.beginPath();
   hrs.forEach((hr, i) => i ? x.lineTo(cx(i), ty(hr.temp)) : x.moveTo(cx(i), ty(hr.temp))); x.stroke();
   hrs.forEach((hr, i) => {
     const c = C.tempSolid(hr.temp);
-    x.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; x.beginPath(); x.arc(cx(i), ty(hr.temp), 4, 0, 7); x.fill();
-    x.fillStyle = '#f2f5fa'; x.font = '14px sans-serif'; x.fillText(deg(hr.temp), cx(i), ty(hr.temp) - 9);
+    x.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; x.beginPath(); x.arc(cx(i), ty(hr.temp), 4.5, 0, 7); x.fill();
+    x.fillStyle = '#fff'; x.font = '15px ' + FONT; x.fillText(deg(hr.temp), cx(i), ty(hr.temp) - 9);
     if (hr.prob >= 20 || hr.precip >= 0.1) {
-      x.fillStyle = '#5aa7ff'; x.font = '12px sans-serif';
+      x.fillStyle = '#7fd0ff'; x.font = '600 12px ' + FONT;
       x.fillText(hr.prob + '%', cx(i), 172);
-      if (hr.precip >= 0.1) { x.fillStyle = '#a6b1c2'; x.font = '10px sans-serif'; x.fillText(hr.precip.toFixed(1) + ' مم', cx(i), 186); }
+      if (hr.precip >= 0.1) { x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '11px ' + FONT; x.fillText(hr.precip.toFixed(1) + ' ' + S.mm, cx(i), 186); }
     }
   });
-  cv.parentElement.scrollLeft = cv.parentElement.scrollWidth;
+  cv.parentElement.scrollLeft = 0;
 }
 
 function renderDays(f) {
   const lo = Math.min(...f.days.map(d => d.min)), hi = Math.max(...f.days.map(d => d.max)) + 0.01;
   const wet = f.days.slice(1, 8).filter(d => d.prob >= 50 && d.precip >= 1).map(d => fmtTime(d.t, f.tz, { weekday: 'long' }));
   const w7 = f.days.slice(0, 7);
-  const rain = !wet.length ? 'لا أمطار تُذكر هذا الأسبوع' : wet.length === 1 ? 'مطر متوقع يوم ' + wet[0]
-    : wet.length <= 3 ? 'مطر متوقع أيام ' + wet.slice(0, -1).join('، ') + ' و' + wet[wet.length - 1] : 'أسبوع ممطر في معظم أيامه';
-  $('week').textContent = `${rain}، والحرارة بين ${deg(Math.min(...w7.map(d => d.min)))} و${deg(Math.max(...w7.map(d => d.max)))}`;
+  const rain = !wet.length ? S.noRainWeek : wet.length === 1 ? S.rainOn(wet[0]) : wet.length <= 3 ? S.rainOnDays(wet) : S.wetWeek;
+  $('week').textContent = S.weekLine(rain, deg(Math.min(...w7.map(d => d.min))), deg(Math.max(...w7.map(d => d.max))));
   $('days').innerHTML = f.days.map((d, i) => {
     const a = (d.min - lo) / (hi - lo) * 100, b = (d.max - lo) / (hi - lo) * 100;
     const c1 = C.tempSolid(d.min), c2 = C.tempSolid(d.max);
-    const name = i === 0 ? 'اليوم' : fmtTime(d.t, f.tz, { weekday: 'long' });
-    return `<div class="day" data-i="${i}"><span>${esc(name)}</span><canvas width="34" height="34" data-k="${kind(d.code)}"></canvas>` +
-      `<span class="dim">${deg(d.min)}</span><div class="bar"><i style="right:${a}%;left:${100 - b}%;background:linear-gradient(to left,rgb(${c1.slice(0, 3)}),rgb(${c2.slice(0, 3)}))"></i></div>` +
+    const name = i === 0 ? S.today : fmtTime(d.t, f.tz, { weekday: 'long' });
+    return `<div class="day" data-i="${i}"><span>${esc(name)}</span><canvas width="68" height="68" data-k="${kind(d.code)}"></canvas>` +
+      `<span class="dim">${deg(d.min)}</span><div class="bar"><i style="inset-inline-start:${a}%;inset-inline-end:${100 - b}%;background:linear-gradient(to ${RTL ? 'left' : 'right'},rgb(${c1.slice(0, 3)}),rgb(${c2.slice(0, 3)}))"></i></div>` +
       `<span>${deg(d.max)}</span>${d.prob >= 20 ? `<span class="rain" style="grid-column:2">${d.prob}%</span>` : ''}</div>`;
   }).join('');
   document.querySelectorAll('#days canvas').forEach(cv => drawSymbol(cv, cv.dataset.k, true));
@@ -320,7 +452,7 @@ function renderDays(f) {
     if (open) { open.remove(); return; }
     const d = f.days[+el.dataset.i];
     const m = document.createElement('div'); m.className = 'dayMore';
-    m.textContent = `${WMO[d.code] || ''}. احتمال المطر ${d.prob}%، الكمية ${d.precip.toFixed(1)} مم. الرياح حتى ${r0(d.wind)} كم/س. الأشعة فوق البنفسجية ${isNaN(d.uv) ? '—' : r0(d.uv)}. الشروق ${hhmm(d.rise, f.tz)} والغروب ${hhmm(d.set, f.tz)}.`;
+    m.textContent = S.dayMore(WMO[d.code] || '', d.prob, d.precip.toFixed(1), r0(d.wind), isNaN(d.uv) ? '—' : r0(d.uv), hhmm(d.rise, f.tz), hhmm(d.set, f.tz));
     el.appendChild(m);
   });
 }
@@ -370,22 +502,23 @@ function drawSymbolAt(x, k, day, cx, cy, size) {
   } else { cloud(cx + s * 0.25, cy - s * 0.2, s * 0.55, '#9aa6b6'); cloud(cx - s * 0.05, cy + s * 0.15, s * 0.75, '#dde3ea'); }
 }
 
-// ---------- Dialogs: places and menu ----------
+// ---------- Dialogs: places, menu, history ----------
 function dialog(html, wire) {
   const d = $('dlg');
   $('dlgBody').innerHTML = html;
   wire && wire(d);
   if (!d.open) d.showModal();
 }
+const closeRow = (label, extra) => `<div class="row">${extra || ''}<button class="pill" id="closeD">${esc(label || S.close)}</button></div>`;
 function placesDialog() {
-  dialog('<h3>الأماكن</h3><div class="list">' + places.map((p, i) =>
-    `<button data-i="${i}">${i === sel ? '✓ ' : ''}${esc(p.gps ? 'موقعي الحالي' : p.name)}</button>`).join('') +
-    '</div><div class="row"><button class="pill" id="addP">إضافة مكان</button><button class="pill" id="delP">حذف</button><button class="pill" id="closeD">إغلاق</button></div>', d => {
+  dialog(`<h3>${esc(S.places)}</h3><div class="list">` + places.map((p, i) =>
+    `<button data-i="${i}">${i === sel ? '✓ ' : ''}${esc(p.gps ? S.myLocationNow : pname(p))}</button>`).join('') +
+    '</div>' + closeRow(S.close, `<button class="pill" id="addP">${esc(S.addPlace)}</button><button class="pill" id="delP">${esc(S.remove)}</button>`), d => {
     d.querySelectorAll('.list button').forEach(b => b.onclick = () => { sel = +b.dataset.i; store.set('sel', sel); d.close(); refresh(); });
     $('closeD').onclick = () => d.close();
     $('addP').onclick = searchDialog;
-    $('delP').onclick = () => dialog('<h3>حذف مكان</h3><div class="list">' + places.map((p, i) => p.gps ? '' :
-      `<button data-i="${i}">✕ ${esc(p.name)}</button>`).join('') + '</div><div class="row"><button class="pill" id="closeD">تم</button></div>', d2 => {
+    $('delP').onclick = () => dialog(`<h3>${esc(S.removePlace)}</h3><div class="list">` + places.map((p, i) => p.gps ? '' :
+      `<button data-i="${i}">✕ ${esc(pname(p))}</button>`).join('') + '</div>' + closeRow(S.done), d2 => {
       d2.querySelectorAll('.list button').forEach(b => b.onclick = () => {
         places.splice(+b.dataset.i, 1); sel = 0; store.set('places', places); store.set('sel', 0); placesDialog();
       });
@@ -394,7 +527,7 @@ function placesDialog() {
   });
 }
 function searchDialog() {
-  dialog('<h3>إضافة مكان</h3><input id="q" placeholder="اسم المدينة" autocomplete="off"><div class="list" id="res"></div><div class="row"><button class="pill" id="closeD">إلغاء</button></div>', d => {
+  dialog(`<h3>${esc(S.addPlace)}</h3><input id="q" placeholder="${esc(S.cityName)}" autocomplete="off"><div class="list" id="res"></div>` + closeRow(S.cancel), d => {
     $('closeD').onclick = () => d.close();
     let timer = 0;
     $('q').oninput = () => {
@@ -403,51 +536,74 @@ function searchDialog() {
       if (q.length < 2) return;
       timer = setTimeout(async () => {
         try {
-          const o = await getJSON('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(q) + '&count=15&language=ar&format=json');
-          const res = (o.results || []).map(r => ({ name: r.name, sub: [r.admin1, r.country].filter(Boolean).join('، '), lat: r.latitude, lon: r.longitude }));
-          $('res').innerHTML = res.map((r, i) => `<button data-i="${i}">${esc(r.name)} <span class="dim small">${esc(r.sub)}</span></button>`).join('') || '<p class="dim">لا نتائج</p>';
+          const o = await getJSON('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(q) + '&count=15&language=' + LANG + '&format=json');
+          const res = (o.results || []).map(r => ({ name: r.name, sub: [r.admin1, r.country].filter(Boolean).join(SEP), lat: r.latitude, lon: r.longitude }));
+          $('res').innerHTML = res.map((r, i) => `<button data-i="${i}">${esc(r.name)} <span class="dim small">${esc(r.sub)}</span></button>`).join('') || `<p class="dim">${esc(S.noResults)}</p>`;
           $('res').querySelectorAll('button').forEach(b => b.onclick = () => {
             const r = res[+b.dataset.i];
             places.push({ name: r.name, lat: r.lat, lon: r.lon });
             sel = places.length - 1; store.set('places', places); store.set('sel', sel);
             d.close(); refresh();
           });
-        } catch (e) { $('res').innerHTML = '<p class="dim">تعذّر البحث</p>'; }
+        } catch (e) { $('res').innerHTML = `<p class="dim">${esc(S.searchFailed)}</p>`; }
       }, 350);
     };
     setTimeout(() => $('q').focus(), 50);
   });
 }
+function historyDialog() {
+  const list = checks.length ? checks.map((e, i) =>
+    `<button data-i="${i}"><b>${esc(e.name)}</b> · ${e.temp}° ${esc(WMO[e.code] || '')}<br><span class="dim small">${esc(whenLocal(e.t))} · ${esc(e.device)}<br>${coords(e.lat, e.lon)} · ${esc(e.gps ? S.gpsWord + (e.acc ? ' ±' + e.acc + ' m' : '') : S.savedPlace)}</span></button>`).join('')
+    : `<p class="dim">${esc(S.historyEmpty)}</p>`;
+  dialog(`<h3>${esc(S.history)}</h3><p class="dim small">${esc(S.historyNote)}</p><div class="list scroll">${list}</div>` +
+    closeRow(S.close, checks.length ? `<button class="pill" id="hShare">${esc(S.share)}</button><button class="pill" id="hClear">${esc(S.clear)}</button>` : ''), d => {
+    $('closeD').onclick = () => d.close();
+    d.querySelectorAll('.list button').forEach(b => b.onclick = () => { d.close(); showCheck(checks[+b.dataset.i]); });
+    if (!checks.length) return;
+    $('hShare').onclick = async () => {
+      // Only when he presses Share: the phone's own share sheet, or a copy he can paste.
+      const text = S.appName + ' · ' + S.history + '\n' + checks.map(checkLine).join('\n');
+      try {
+        if (navigator.share) await navigator.share({ title: S.history, text });
+        else { await navigator.clipboard.writeText(text); $('hShare').textContent = S.copied; }
+      } catch (e) { /* He closed the share sheet. */ }
+    };
+    $('hClear').onclick = () => { if (confirm(S.clearSure)) { checks = []; store.set('checks', checks); historyDialog(); } };
+  });
+}
 function menuDialog() {
-  dialog('<h3>سحاب</h3><div class="list"><button id="mPlaces">الأماكن</button><button id="mRefresh">تحديث الآن</button><button id="mAbout">حول البرنامج والمصادر</button></div><div class="row"><button class="pill" id="closeD">إغلاق</button></div>', d => {
+  dialog(`<h3>${esc(S.appName)}</h3><div class="list"><button id="mPlaces">${esc(S.places)}</button><button id="mHistory">${esc(S.history)}</button><button id="mRefresh">${esc(S.refreshNow)}</button><button id="mLang">${esc(S.language)}</button><button id="mAbout">${esc(S.about)}</button></div>` + closeRow(), d => {
     $('closeD').onclick = () => d.close();
     $('mPlaces').onclick = placesDialog;
+    $('mHistory').onclick = historyDialog;
     $('mRefresh').onclick = () => { d.close(); refresh(); };
-    $('mAbout').onclick = () => dialog('<h3>حول سحاب</h3><p>تطبيق طقس شخصي. التوقعات من Open-Meteo (CC BY 4.0)، وجودة الهواء من Open-Meteo، والرادار من RainViewer (آخر ساعتين، تغطية محدودة في المنطقة)، وصور الغيوم من أقمار Meteosat التابعة لـ EUMETSAT للاستخدام الشخصي، والخريطة © OpenStreetMap contributors.</p><p class="dim small">في الأردن، المطر كل ربع ساعة تقدير محسوب من التوقعات الساعية، وليس قياساً مباشراً.</p><div class="row"><button class="pill" id="closeD">إغلاق</button></div>', d2 => { $('closeD').onclick = () => d2.close(); });
+    $('mLang').onclick = () => { store.set('lang', LANG === 'ar' ? 'en' : 'ar'); store.set('gps', null); location.reload(); };
+    $('mAbout').onclick = () => dialog(`<h3>${esc(S.about)}</h3><p>${esc(S.aboutText)}</p><p class="dim small">${esc(S.aboutNote)}</p>` + closeRow(), d2 => { $('closeD').onclick = () => d2.close(); });
   });
 }
 
 // ---------- Map ----------
 const STEPS = 20;
-let map = null, mode = store.get('mapMode', 2), playing = true, pos = 0, hold = 0;
-let radar = [], radarAt = 0, sat = [], satAt = 0, grid = null, gridBusy = false, lastGridTry = 0, pin = null, pinMarker = null;
+let map = null, mode = store.get('mapMode', 2), playing = true, pos = 0, hold = 0, full = false;
+let radar = [], radarAt = 0, sat = [], satAt = 0, grid = null, gridBusy = false, lastGridTry = 0, pin = null, pinMarker = null, placeMarker = null, checkMarker = null;
 const tf = v => r0(v) + '°';
 const TEMP_LEGEND = { fn: C.temp, from: -10, to: 45, ticks: [[-10, '-10°'], [0, '0°'], [10, '10°'], [20, '20°'], [30, '30°'], [40, '40°']] };
+const RAIN_LEGEND = { fn: C.rain, from: 0.1, to: 34, ticks: [[0.6, S.light], [4, S.moderate], [16, S.heavy], [31, S.extreme]] };
 const MODES = [
-  { name: 'الرادار', kind: 'radar', legend: { fn: C.rain, from: 0.1, to: 34, ticks: [[0.6, 'خفيف'], [4, 'معتدل'], [16, 'غزير'], [31, 'شديد']] }, note: 'رادار المطر لآخر ساعتين من RainViewer. التغطية فوق الأردن والمنطقة محدودة.' },
-  { name: 'صور الغيوم', kind: 'sat', legend: null, note: 'صور Meteosat بالأشعة تحت الحمراء لآخر 3 ساعات. يحتوي على بيانات EUMETSAT Meteosat ' + new Date().getFullYear() + '.' },
-  { name: 'المطر', kind: 'grid', key: 'precip', fn: C.precip, under: ['cloud', C.cloudUnder], legend: { fn: C.rain, from: 0.1, to: 34, ticks: [[0.6, 'خفيف'], [4, 'معتدل'], [16, 'غزير'], [31, 'شديد']] }, note: 'المطر والثلج المتوقعان مع الغيوم، من أمس حتى 6 أيام قادمة. الثلج بلون فاتح.' },
-  { name: 'الحرارة', kind: 'grid', key: 'temp', fn: C.temp, label: tf, legend: TEMP_LEGEND, note: 'درجة الحرارة المتوقعة على ارتفاع مترين.' },
-  { name: 'المحسوسة', kind: 'grid', key: 'feel', fn: C.temp, label: tf, legend: TEMP_LEGEND, note: 'الحرارة كما يشعر بها الجسم مع الرياح والرطوبة.' },
-  { name: 'الرياح', kind: 'grid', key: 'wind', fn: C.wind, particles: true, legend: { fn: C.wind, from: 0, to: 90, ticks: [[0, '0'], [20, '20'], [40, '40'], [60, '60'], [85, 'كم/س']] }, note: 'اتجاه الرياح وسرعتها على ارتفاع 10 أمتار. الخطوط تتحرك مع الرياح.' },
-  { name: 'الغيوم', kind: 'grid', key: 'cloud', fn: C.cloud, legend: { fn: C.cloud, from: 0, to: 100, ticks: [[10, 'صافٍ'], [50, '50%'], [95, 'غائم']] }, note: 'نسبة الغيوم المتوقعة.' },
-  { name: 'جودة الهواء', kind: 'grid', key: 'aqi', fn: C.aqi, label: v => '' + r0(v), legend: { fn: C.aqi, from: 0, to: 300, ticks: [[25, 'جيدة'], [100, 'متوسطة'], [175, 'غير صحية'], [280, 'خطرة']] }, note: 'مؤشر جودة الهواء الأمريكي.' },
-  { name: 'الغبار', kind: 'grid', key: 'dust', fn: C.dust, legend: { fn: C.dust, from: 20, to: 1500, ticks: [[50, 'خفيف'], [250, 'متوسط'], [1200, 'كثيف']] }, note: 'الغبار قرب الأرض، ميكروغرام لكل متر مكعب.' },
-  { name: 'نقطة الندى', kind: 'grid', key: 'dew', fn: C.temp, label: tf, legend: TEMP_LEGEND, note: 'نقطة الندى: كلما ارتفعت زادت الرطوبة.' },
-  { name: 'الأشعة فوق البنفسجية', kind: 'grid', key: 'uv', fn: C.uv, label: v => v < 0.5 ? '' : '' + r0(v), legend: { fn: C.uv, from: 0, to: 12, ticks: [[1.5, 'منخفض'], [4.5, 'متوسط'], [7, 'عالٍ'], [10, 'عالٍ جداً']] }, note: 'مؤشر الأشعة فوق البنفسجية.' },
-  { name: 'الضغط', kind: 'grid', key: 'pres', fn: C.pres, label: v => '' + r0(v), legend: { fn: C.pres, from: 985, to: 1040, ticks: [[990, 'منخفض'], [1013, '1013'], [1035, 'مرتفع']] }, note: 'الضغط الجوي عند سطح البحر، هيكتوباسكال.' },
+  { id: 'radar', kind: 'radar', legend: RAIN_LEGEND },
+  { id: 'sat', kind: 'sat', legend: null },
+  { id: 'precip', kind: 'grid', key: 'precip', fn: C.precip, under: ['cloud', C.cloudUnder], legend: RAIN_LEGEND },
+  { id: 'temp', kind: 'grid', key: 'temp', fn: C.temp, label: tf, legend: TEMP_LEGEND },
+  { id: 'feel', kind: 'grid', key: 'feel', fn: C.temp, label: tf, legend: TEMP_LEGEND },
+  { id: 'wind', kind: 'grid', key: 'wind', fn: C.wind, particles: true, legend: { fn: C.wind, from: 0, to: 90, ticks: [[0, '0'], [20, '20'], [40, '40'], [60, '60'], [85, S.kmh]] } },
+  { id: 'cloud', kind: 'grid', key: 'cloud', fn: C.cloud, legend: { fn: C.cloud, from: 0, to: 100, ticks: [[10, S.clearSky], [50, '50%'], [95, S.cloudy]] } },
+  { id: 'aqi', kind: 'grid', key: 'aqi', fn: C.aqi, label: v => '' + r0(v), legend: { fn: C.aqi, from: 0, to: 300, ticks: [[25, S.good], [100, S.fair], [175, S.unhealthy], [280, S.hazardous]] } },
+  { id: 'dust', kind: 'grid', key: 'dust', fn: C.dust, legend: { fn: C.dust, from: 20, to: 1500, ticks: [[50, S.light], [250, S.medium], [1200, S.dense]] } },
+  { id: 'dew', kind: 'grid', key: 'dew', fn: C.temp, label: tf, legend: TEMP_LEGEND },
+  { id: 'uv', kind: 'grid', key: 'uv', fn: C.uv, label: v => v < 0.5 ? '' : '' + r0(v), legend: { fn: C.uv, from: 0, to: 12, ticks: [[1.5, S.low], [4.5, S.medium], [7, S.high], [10, S.veryHigh]] } },
+  { id: 'pres', kind: 'grid', key: 'pres', fn: C.pres, label: v => '' + r0(v), legend: { fn: C.pres, from: 985, to: 1040, ticks: [[990, S.low], [1013, '1013'], [1035, S.high]] } },
 ];
-
+MODES.forEach(m => { m.name = S.modes[m.id][0]; m.note = S.modes[m.id][1] + (m.id === 'sat' ? new Date().getFullYear() + '.' : ''); });
 // Web Mercator, whole world = 1.
 const mercY = lat => { const r = Math.max(-85, Math.min(85, lat)) * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
 const mercLat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
@@ -652,7 +808,7 @@ const isoZ = t => new Date(t * 1000).toISOString();
 
 async function loadRadar() {
   if (radar.length && Date.now() - radarAt < 5 * 60000) return afterFrames();
-  $('mtime').textContent = 'جارٍ تحميل الرادار…';
+  $('mtime').textContent = S.loadingRadar;
   try {
     const o = await getJSON('https://api.rainviewer.com/public/weather-maps.json');
     radar.forEach(f => map.removeLayer(f.layer));
@@ -662,12 +818,12 @@ async function loadRadar() {
     }));
     radarAt = Date.now();
     if (MODES[mode].kind === 'radar') afterFrames();
-  } catch (e) { if (MODES[mode].kind === 'radar') $('mtime').textContent = 'تعذّر تحميل الرادار. تحقق من الإنترنت.'; }
+  } catch (e) { if (MODES[mode].kind === 'radar') $('mtime').textContent = S.radarFailed; }
 }
 
 async function loadSat() {
   if (sat.length && Date.now() - satAt < 10 * 60000) return afterFrames();
-  $('mtime').textContent = 'جارٍ تحميل صور القمر الصناعي…';
+  $('mtime').textContent = S.loadingSat;
   let ws = 'msg_iodc', times = [];
   // The Indian Ocean satellite sits closer to Jordan; the 0° one is the fallback.
   for (const w of ['msg_iodc', 'msg_fes']) {
@@ -712,9 +868,9 @@ async function ensureGrid(force, then) {
   const fits = g && v[0] >= g.lons[0] && v[2] <= g.lons[g.nx - 1] && v[1] >= g.lats[g.ny - 1] && v[3] <= g.lats[0] && (g.lons[g.nx - 1] - g.lons[0]) < span * 3.5;
   if (!force && fresh && fits) { if (needsAir()) addAir(g); afterGrid(); then && then(); return; }
   if (gridBusy || Date.now() - lastGridTry < 4000) return;
-  if (span > 300) { if (MODES[mode].kind === 'grid') $('mtime').textContent = 'قرّب الخريطة قليلاً لعرض التوقعات'; return; }
+  if (span > 300) { if (MODES[mode].kind === 'grid') $('mtime').textContent = S.zoomIn; return; }
   gridBusy = true; lastGridTry = Date.now();
-  if (MODES[mode].kind === 'grid') $('mtime').textContent = 'جارٍ تحميل التوقعات…';
+  if (MODES[mode].kind === 'grid') $('mtime').textContent = S.loadingGrid;
   const mx = span * 0.25, my = (v[3] - v[1]) * 0.25;
   const lon0 = v[0] - mx, lon1 = v[2] + mx, lat0 = Math.max(-80, v[1] - my), lat1 = Math.min(80, v[3] + my);
   const aspect = Math.abs(mercY(lat0) - mercY(lat1)) / Math.abs((lon1 - lon0) / 360);
@@ -723,7 +879,7 @@ async function ensureGrid(force, then) {
   try { res = await fetchGrid(lon0, lat0, lon1, lat1, nx, ny); } catch (e) { }
   gridBusy = false;
   if (res) { grid = res; pos = 0; field && field.clearTrail(); if (needsAir()) addAir(res); }
-  if (MODES[mode].kind === 'grid') { if (!res) $('mtime').textContent = 'تعذّر تحميل التوقعات. تحقق من الإنترنت.'; else afterGrid(); }
+  if (MODES[mode].kind === 'grid') { if (!res) $('mtime').textContent = S.gridFailed; else afterGrid(); }
   if (res && then) then();
 }
 function nowPos(g) {
@@ -736,25 +892,26 @@ function afterGrid() {
   if (!grid) return;
   $('seek').max = (grid.times.length - 1) * STEPS;
   if (pos === 0) pos = nowPos(grid);
-  $('mnote').textContent = MODES[mode].note + (grid.model ? ' النموذج: ECMWF بدقة 9 كم.' : '') + ' البيانات عبر Open-Meteo. © OpenStreetMap contributors';
+  $('mnote').textContent = MODES[mode].note + (grid.model ? S.model : '') + S.via + ' © OpenStreetMap contributors';
   drawTicks();
   show();
 }
-// Day marks under the time slider, with the present moment in orange. Time runs right to left.
+// Day marks under the time slider, with the present moment in orange. Time runs from the start side.
 function drawTicks() {
-  const cv = $('ticks'), w = cv.clientWidth, x = fitCanvas(cv, w, 22);
+  const cv = $('ticks'), w = cv.clientWidth; if (!w) return;
+  const x = fitCanvas(cv, w, 22);
   const md = MODES[mode], inset = 12, span = w - 2 * inset;
   let times, step;
   if (md.kind === 'grid') { if (!grid) return; times = grid.times; step = 3600; }
   else { const f = frames(); if (f.length < 2) return; times = f.map(fr => fr.time); step = 0; }
   const t0 = times[0], t1 = times[times.length - 1];
-  const px = t => w - inset - span * (t - t0) / (t1 - t0);
-  x.font = '11px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#a6b1c2'; x.strokeStyle = 'rgba(166,177,194,.6)'; x.lineWidth = 1;
+  const px = t => { const d = span * (t - t0) / (t1 - t0); return RTL ? w - inset - d : inset + d; };
+  x.font = '11px ' + FONT; x.textAlign = 'center'; x.fillStyle = '#a6b1c2'; x.strokeStyle = 'rgba(166,177,194,.6)'; x.lineWidth = 1;
   if (step) {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     let last = '';
     for (let t = t0; t <= t1; t += 3600) {
-      const h = +fmtTime(t, tz, { hour: 'numeric', hourCycle: 'h23' });
+      const h = +new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date(t * 1000));
       if (h !== 0) continue;
       x.beginPath(); x.moveTo(px(t), 0); x.lineTo(px(t), 6); x.stroke();
       const name = fmtTime(t + 43200, tz, { weekday: 'short' });
@@ -797,7 +954,7 @@ function setPlaying(p) { playing = p; $('playBtn').textContent = p ? '❚❚' : 
 let lastTick = 0;
 function tick(ts) {
   requestAnimationFrame(tick);
-  if ($('mapView').hidden || !map) return;
+  if (document.hidden || !map) return;
   const md = MODES[mode];
   if (md.particles && field) field.step();
   if (!playing || ts - lastTick < 33) return;
@@ -805,7 +962,7 @@ function tick(ts) {
   const last = md.kind === 'grid' ? (grid ? grid.times.length - 1 : 0) : frames().length - 1;
   if (last <= 0) return;
   if (hold > 0) { if (--hold === 0) { pos = md.kind === 'grid' ? nowPos(grid) : 0; show(); } return; }
-  // Pictures: one every 0.7 s. Forecast: one hour every 0.8 s.
+  // Pictures: one every 0.7 s. Forecast: one hour every 0.26 s.
   pos += md.kind === 'grid' ? 1 / 8 : 1 / 21;
   if (pos >= last) { pos = last; hold = 45; }
   show();
@@ -813,33 +970,36 @@ function tick(ts) {
 
 function drawLegend() {
   const md = MODES[mode], cv = $('legend'), lg = md.legend;
-  const w = cv.clientWidth, x = fitCanvas(cv, w, 10);
+  const w = cv.clientWidth; if (!w) return;
+  const x = fitCanvas(cv, w, 10);
   const tx = $('legendText');
+  const side = RTL ? 'right' : 'left', shift = RTL ? '50%' : '-50%';
   if (!lg) {
     x.fillStyle = C.light ? '#465469' : '#f0f4fa'; x.fillRect(0, 0, w, 10);
-    tx.innerHTML = '<span style="right:50%">غيوم حقيقية من القمر الصناعي</span>'; return;
+    tx.innerHTML = `<span style="${side}:50%;transform:translateX(${shift})">${esc(S.realClouds)}</span>`; return;
   }
   const n = 60;
   for (let i = 0; i < n; i++) {
     const v = lg.from + (lg.to - lg.from) * (i + 0.5) / n, c = lg.fn(v);
     x.fillStyle = c ? `rgb(${c[0]},${c[1]},${c[2]})` : 'rgba(255,255,255,.13)';
-    x.fillRect(w - (i + 1) * w / n, 0, w / n + 0.5, 10);
+    x.fillRect(RTL ? w - (i + 1) * w / n : i * w / n, 0, w / n + 0.5, 10);
   }
   tx.innerHTML = lg.ticks.map(([v, s]) => {
     const r = Math.max(6, Math.min(94, (v - lg.from) / (lg.to - lg.from) * 100));
-    return `<span style="right:${r}%">${esc(s)}</span>`;
+    return `<span style="${side}:${r}%;transform:translateX(${shift})">${esc(s)}</span>`;
   }).join('');
 }
 
 function setMode(m) {
   mode = m; store.set('mapMode', m);
   document.querySelectorAll('#tabs button').forEach((b, i) => b.classList.toggle('on', i === m));
+  const on = document.querySelector('#tabs button.on'); on && on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const md = MODES[m];
   [...radar, ...sat].forEach(f => f.layer.setOpacity(0));
   if (md.kind !== 'radar') radar.forEach(f => map.removeLayer(f.layer));
   if (md.kind !== 'sat') sat.forEach(f => map.removeLayer(f.layer));
   field.clearTrail();
-  $('mnote').textContent = md.note + (md.kind === 'grid' ? ' البيانات عبر Open-Meteo.' : '') + ' © OpenStreetMap contributors';
+  $('mnote').textContent = md.note + (md.kind === 'grid' ? S.via : '') + ' © OpenStreetMap contributors';
   drawLegend();
   pos = 0;
   if (md.kind === 'radar') loadRadar(); else if (md.kind === 'sat') loadSat(); else ensureGrid(false);
@@ -852,7 +1012,7 @@ function pointInfo(lat, lon) {
   const g = grid;
   if (g) addAir(g);
   if (!g || isNaN(gAt(g, 'temp', 0, lat, lon))) {
-    info.textContent = 'جارٍ تحميل التوقعات لهذه النقطة…';
+    info.textContent = S.pointLoading;
     ensureGrid(false, () => pin && pointInfo(pin.lat, pin.lng));
     return;
   }
@@ -861,13 +1021,13 @@ function pointInfo(lat, lon) {
   const i = Math.floor(p), t = g.times[i] + (p - i) * 3600;
   const pr = v('precip'), u = v('u'), w = v('v');
   const dir = (Math.atan2(-u, -w) * 180 / Math.PI + 360) % 360;
-  let s = 'هذه النقطة، ' + fmtTime(t, null, { weekday: 'long', hour: 'numeric', minute: '2-digit' }) + '\n';
-  s += `الحرارة ${deg(v('temp'))}، والمحسوسة ${deg(v('feel'))}\n`;
-  s += pr <= -0.1 ? `ثلج ${(-pr).toFixed(1)} مم/س` : pr >= 0.1 ? `مطر ${pr.toFixed(1)} مم/س` : 'بلا مطر';
-  s += `، رياح ${windDir(dir)} ${r0(Math.hypot(u, w))} كم/س\n`;
-  s += `الغيوم ${r0(v('cloud'))}%، الندى ${deg(v('dew'))}، الضغط ${r0(v('pres'))}`;
-  const aqi = v('aqi'); if (!isNaN(aqi)) s += `، جودة الهواء ${r0(aqi)}`;
-  info.textContent = s + '\nاضغط هنا للإغلاق';
+  let s = S.point(fmtTime(t, null, { weekday: 'long', hour: 'numeric', minute: '2-digit' })) + '\n';
+  s += S.pointTemp(deg(v('temp')), deg(v('feel'))) + '\n';
+  s += pr <= -0.1 ? S.pointSnow((-pr).toFixed(1)) : pr >= 0.1 ? S.pointRain(pr.toFixed(1)) : S.pointDry;
+  s += S.pointWind(windDir(dir), r0(Math.hypot(u, w))) + '\n';
+  s += S.pointMore(r0(v('cloud')), deg(v('dew')), r0(v('pres')));
+  const aqi = v('aqi'); if (!isNaN(aqi)) s += S.pointAqi(r0(aqi));
+  info.textContent = s + '\n' + S.tapClose;
 }
 
 function applyTheme() {
@@ -879,54 +1039,89 @@ function applyTheme() {
   drawLegend();
 }
 
-function openMap() {
-  $('home').hidden = true; $('mapView').hidden = false;
-  const p = place();
-  if (!map) {
-    map = L.map('map', { zoomControl: false, attributionControl: false, zoomSnap: 0.25, maxZoom: 14, minZoom: 2, worldCopyJump: true });
-    map.createPane('base').classList.add('base-pane');
-    map.getPane('base').style.zIndex = 200;
-    for (const [name, z] of [['sat', 380], ['radar', 390], ['field', 400]]) { map.createPane(name).style.zIndex = z; }
-    map.getPane('sat').classList.add('sat-pane');
-    map.getPane('field').style.pointerEvents = 'none';
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { pane: 'base', maxZoom: 19 }).addTo(map);
-    field = new Field(); field.addTo(map);
-    map.setView([p.lat, p.lon], 7);
-    L.circleMarker([p.lat, p.lon], { radius: 6, color: '#fff', weight: 3, fillColor: '#2f7cf6', fillOpacity: 1 }).addTo(map);
-    let t = 0;
-    map.on('moveend zoomend', () => { clearTimeout(t); t = setTimeout(() => { if (MODES[mode].kind === 'grid') ensureGrid(false); }, 600); });
-    map.on('click', e => {
-      pin = e.latlng;
-      if (pinMarker) pinMarker.setLatLng(pin); else pinMarker = L.circleMarker(pin, { radius: 9, color: C.light ? '#1c2a44' : '#fff', weight: 2.5, fill: false }).addTo(map);
-      pointInfo(pin.lat, pin.lng);
-    });
-    $('tabs').innerHTML = MODES.map(m => `<button>${esc(m.name)}</button>`).join('');
-    document.querySelectorAll('#tabs button').forEach((b, i) => b.onclick = () => setMode(i));
-    $('backBtn').onclick = () => { $('mapView').hidden = true; $('home').hidden = false; };
-    $('zin').onclick = () => map.zoomIn(1);
-    $('zout').onclick = () => map.zoomOut(1);
-    $('me').onclick = () => map.setView([place().lat, place().lon], 7);
-    $('theme').onclick = () => { store.set('mapLight', !store.get('mapLight', true)); applyTheme(); };
-    $('playBtn').onclick = () => setPlaying(!playing);
-    $('nowBtn').onclick = () => { setPlaying(false); pos = MODES[mode].kind === 'grid' ? (grid ? nowPos(grid) : 0) : Math.max(0, frames().length - 1); show(); };
-    $('seek').oninput = () => { setPlaying(false); pos = $('seek').value / STEPS; show(); };
-    $('info').onclick = () => { $('info').hidden = true; pin = null; if (pinMarker) { map.removeLayer(pinMarker); pinMarker = null; } };
-    applyTheme();
-    setMode(Math.min(mode, MODES.length - 1));
-    requestAnimationFrame(tick);
-  } else {
-    map.invalidateSize();
+// The map sits on the home screen under the current weather. A tap enlarges it to the whole screen.
+const HANDLERS = ['dragging', 'touchZoom', 'scrollWheelZoom', 'doubleClickZoom', 'boxZoom', 'keyboard'];
+function setFull(on, fromHistory) {
+  if (!map || on === full) return;
+  full = on;
+  const mv = $('mapView');
+  mv.classList.toggle('full', on); mv.classList.toggle('inline', !on);
+  document.body.classList.toggle('noscroll', on);
+  HANDLERS.forEach(h => map[h] && (on ? map[h].enable() : map[h].disable()));
+  if (on && !fromHistory) history.pushState({ map: 1 }, '', '#map');
+  if (!on) {
+    $('info').hidden = true; pin = null;
+    if (pinMarker) { map.removeLayer(pinMarker); pinMarker = null; }
+    if (!fromHistory && location.hash === '#map') history.back();
   }
+  setTimeout(() => { map.invalidateSize(); field && field.redraw(); drawLegend(); drawTicks(); }, 40);
+}
+
+function placeMarkerAt(p) {
+  if (!map) return;
+  if (placeMarker) placeMarker.setLatLng([p.lat, p.lon]);
+  else placeMarker = L.circleMarker([p.lat, p.lon], { radius: 7, color: '#fff', weight: 3, fillColor: '#ff3b30', fillOpacity: 1 }).addTo(map);
+  if (!full) map.setView([p.lat, p.lon], map.getZoom() || 7, { animate: false });
+}
+
+// One line of the check log, shown on the map.
+function showCheck(e) {
+  setFull(true);
+  map.setView([e.lat, e.lon], 9);
+  if (checkMarker) map.removeLayer(checkMarker);
+  checkMarker = L.circleMarker([e.lat, e.lon], { radius: 9, color: '#fff', weight: 3, fillColor: '#ff9f0a', fillOpacity: 1 }).addTo(map)
+    .bindTooltip(e.name + ' · ' + whenLocal(e.t), { permanent: true, direction: 'top', offset: [0, -10] });
+}
+
+function initMap() {
+  const p = place();
+  map = L.map('map', { zoomControl: false, attributionControl: false, zoomSnap: 0.25, maxZoom: 14, minZoom: 2, worldCopyJump: true });
+  map.createPane('base').classList.add('base-pane');
+  map.getPane('base').style.zIndex = 200;
+  for (const [name, z] of [['sat', 380], ['radar', 390], ['field', 400]]) { map.createPane(name).style.zIndex = z; }
+  map.getPane('sat').classList.add('sat-pane');
+  map.getPane('field').style.pointerEvents = 'none';
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { pane: 'base', maxZoom: 19 }).addTo(map);
+  field = new Field(); field.addTo(map);
+  map.setView([p.lat, p.lon], 7);
+  HANDLERS.forEach(h => map[h] && map[h].disable());
+  let t = 0;
+  map.on('moveend zoomend', () => { clearTimeout(t); t = setTimeout(() => { if (MODES[mode].kind === 'grid') ensureGrid(false); }, 600); });
+  map.on('click', e => {
+    if (!full) { setFull(true); return; }
+    pin = e.latlng;
+    if (pinMarker) pinMarker.setLatLng(pin); else pinMarker = L.circleMarker(pin, { radius: 9, color: C.light ? '#1c2a44' : '#fff', weight: 2.5, fill: false }).addTo(map);
+    pointInfo(pin.lat, pin.lng);
+  });
+  $('tabs').innerHTML = MODES.map(m => `<button>${esc(m.name)}</button>`).join('');
+  document.querySelectorAll('#tabs button').forEach((b, i) => b.onclick = () => setMode(i));
+  $('backBtn').onclick = () => setFull(false);
+  $('expandBtn').innerHTML = ICON.expand; $('expandBtn').setAttribute('aria-label', S.expand);
+  $('expandBtn').onclick = () => setFull(true);
+  $('zin').onclick = () => map.zoomIn(1);
+  $('zout').onclick = () => map.zoomOut(1);
+  $('me').onclick = () => map.setView([place().lat, place().lon], 7);
+  $('theme').onclick = () => { store.set('mapLight', !store.get('mapLight', true)); applyTheme(); };
+  $('playBtn').onclick = () => setPlaying(!playing);
+  $('nowBtn').onclick = () => { setPlaying(false); pos = MODES[mode].kind === 'grid' ? (grid ? nowPos(grid) : 0) : Math.max(0, frames().length - 1); show(); };
+  $('seek').oninput = () => { setPlaying(false); pos = $('seek').value / STEPS; show(); };
+  $('info').onclick = () => { $('info').hidden = true; pin = null; if (pinMarker) { map.removeLayer(pinMarker); pinMarker = null; } };
+  window.addEventListener('popstate', () => { if (full && location.hash !== '#map') setFull(false, true); });
+  applyTheme();
+  setMode(Math.min(mode, MODES.length - 1));
+  requestAnimationFrame(tick);
 }
 
 // ---------- Start ----------
+document.querySelectorAll('[data-t]').forEach(el => { el.textContent = S[el.dataset.t]; });
 $('placeBtn').onclick = placesDialog;
 $('menuBtn').onclick = menuDialog;
+$('menuBtn').setAttribute('aria-label', S.appName);
 $('updated').onclick = refresh;
-$('mapBtn').onclick = openMap;
 $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
 window.addEventListener('resize', () => { if (fc) render(); if (map) { drawLegend(); drawTicks(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && fc && Date.now() - fc.fetched > 20 * 60000) refresh(); });
-if (location.hash === '#map') openMap();
+initMap();
+if (location.hash === '#map') { history.replaceState(null, '', location.pathname); setFull(true); }
 refresh();
 }

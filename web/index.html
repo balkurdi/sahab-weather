@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>سحاب</title>
-<meta name="theme-color" content="#0e1422">
+<meta name="theme-color" content="#1872e0">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,72 +19,83 @@
 <main id="home">
   <header class="top">
     <button id="placeBtn" class="place">…</button>
-    <button id="mapBtn" class="pill">الخريطة</button>
-    <button id="menuBtn" class="pill" aria-label="القائمة">⋮</button>
+    <button id="menuBtn" class="pill round" aria-label="menu">⋯</button>
   </header>
-  <p id="updated" class="dim small">جارٍ التحميل…</p>
-  <section class="hero">
-    <div>
-      <div id="temp" class="big">—</div>
-      <div id="cond" class="cond"></div>
-      <div id="feel" class="dim"></div>
+  <p id="updated" class="foot">…</p>
+
+  <section class="hero card">
+    <div class="heroMain">
+      <div>
+        <div id="temp" class="big">—</div>
+        <div id="cond" class="cond"></div>
+        <div id="feel" class="sub"></div>
+      </div>
+      <canvas id="sym" width="178" height="178"></canvas>
     </div>
-    <canvas id="sym" width="120" height="120"></canvas>
+    <div id="alerts" class="alerts"></div>
+    <p id="checked" class="checked"></p>
+  </section>
+
+  <section id="mapView" class="inline light">
+    <div id="map"></div>
+    <div class="mtop">
+      <div class="mrow">
+        <button id="backBtn" class="pill" data-t="back"></button>
+        <div id="tabs" class="tabs"></div>
+        <button id="expandBtn" class="pill round icon"></button>
+      </div>
+      <div id="info" class="info" hidden></div>
+    </div>
+    <div class="side">
+      <button class="pill sq" id="zin">+</button>
+      <button class="pill sq" id="zout">−</button>
+      <button class="pill sq" id="me">◎</button>
+      <button class="pill sq" id="theme">◐</button>
+    </div>
+    <div class="mbottom">
+      <div class="mrow">
+        <button id="playBtn" class="pill">❚❚</button>
+        <div id="mtime" class="mtime">—</div>
+        <button id="nowBtn" class="pill now" data-t="now"></button>
+      </div>
+      <input id="seek" type="range" min="0" max="100" value="0">
+      <canvas id="ticks"></canvas>
+      <canvas id="legend"></canvas>
+      <div id="legendText" class="legendText"></div>
+      <p id="mnote" class="foot"></p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-t="advice"></h2>
+    <div id="advice" class="advice"></div>
   </section>
   <section class="card">
-    <h2>الساعتان القادمتان</h2>
+    <h2 data-t="next2h"></h2>
     <p id="next" class="lead"></p>
     <canvas id="nextChart" class="chart"></canvas>
-    <p id="nextNote" class="dim small"></p>
+    <p id="nextNote" class="foot"></p>
   </section>
   <section class="card">
     <p id="today" class="lead"></p>
     <div class="hscroll"><canvas id="hourly"></canvas></div>
   </section>
   <section class="card">
-    <h2>الأيام العشرة</h2>
-    <p id="week" class="dim"></p>
+    <h2 data-t="tenDays"></h2>
+    <p id="week" class="sub"></p>
     <div id="days"></div>
   </section>
   <section class="card">
-    <h2>التفاصيل</h2>
+    <h2 data-t="details"></h2>
     <div id="details" class="grid2"></div>
   </section>
-  <p class="dim small credits">البيانات: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0)، الرادار: <a href="https://www.rainviewer.com/">RainViewer</a>، الخريطة: © OpenStreetMap contributors، صور الأقمار الصناعية: EUMETSAT Meteosat.</p>
+  <p class="foot credits"><a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0) · <a href="https://www.rainviewer.com/">RainViewer</a> · © OpenStreetMap contributors · EUMETSAT Meteosat</p>
 </main>
-
-<div id="mapView" hidden>
-  <div id="map"></div>
-  <div class="mtop">
-    <div class="mrow">
-      <button id="backBtn" class="pill">رجوع</button>
-      <div id="tabs" class="tabs"></div>
-    </div>
-    <div id="info" class="info" hidden></div>
-  </div>
-  <div class="side">
-    <button class="pill sq" id="zin">+</button>
-    <button class="pill sq" id="zout">−</button>
-    <button class="pill sq" id="me">◎</button>
-    <button class="pill sq" id="theme">◐</button>
-  </div>
-  <div class="mbottom">
-    <div class="mrow">
-      <button id="playBtn" class="pill">❚❚</button>
-      <div id="mtime" class="mtime">—</div>
-      <button id="nowBtn" class="pill now">الآن</button>
-    </div>
-    <input id="seek" type="range" min="0" max="100" value="0">
-    <canvas id="ticks"></canvas>
-    <canvas id="legend"></canvas>
-    <div id="legendText" class="legendText"></div>
-    <p id="mnote" class="dim small"></p>
-  </div>
-</div>
 
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
 
 <script src="lib/leaflet.js"></script>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
