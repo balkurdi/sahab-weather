@@ -160,11 +160,11 @@ object MapColors {
         return (((c ushr 24) * 45 / 100) shl 24) or (c and 0x00FFFFFF)
     }
 
-    // Rain in mm per hour: pale blue for a drizzle, through violet and red, to yellow for a downpour.
-    private val rStops = floatArrayOf(0.1f, 0.4f, 1.2f, 3f, 7f, 15f, 35f)
+    // Rain in mm per hour: a blue haze for light rain, pink for moderate, orange and yellow for heavy, white for extreme.
+    private val rStops = floatArrayOf(0.1f, 0.6f, 2f, 4f, 8f, 16f, 32f)
     private val rCols = intArrayOf(
-        0x7096C8F0, 0xB04A86E0.toInt(), 0xC86A4FD0.toInt(), 0xD8C040B0.toInt(),
-        0xE6F04A5A.toInt(), 0xF0FF8C2A.toInt(), 0xF5FFE14A.toInt(),
+        0x647FA6DC, 0xA53F73C8.toInt(), 0xB98A5CC0.toInt(), 0xCDE8607E.toInt(),
+        0xDCF39A4A.toInt(), 0xEBFFE04A.toInt(), 0xF5FFFFFF.toInt(),
     )
     fun rain(v: Float) = if (v.isNaN() || v < 0.1f) 0 else Palette.ramp(v, rStops, rCols)
 
@@ -238,9 +238,43 @@ fun cloudFilter(light: Boolean): ColorFilter {
 /** Forecast values on a grid over part of the map, hour by hour. */
 class Grid(
     val nx: Int, val ny: Int, val lons: DoubleArray, val lats: DoubleArray,
-    val ys: DoubleArray, val times: LongArray, val fields: Map<String, Array<FloatArray>>,
-    val fetched: Long,
+    val ys: DoubleArray, val times: LongArray, val fields: MutableMap<String, Array<FloatArray>>,
+    val fetched: Long, val la: List<String>, val lo: List<String>, val model: String,
 ) {
+    @Volatile var airBusy = false
+    val hasAir get() = fields.containsKey("aqi")
+
+    /** Air quality is a separate download, made only when an air layer or a tapped point needs it. */
+    fun addAir(): Boolean {
+        if (hasAir || airBusy) return false
+        airBusy = true
+        try {
+            val arr = fetchPoints("https://air-quality-api.open-meteo.com/v1/air-quality?hourly=us_aqi,dust" +
+                "&past_hours=24&forecast_hours=120&timezone=GMT&timeformat=unixtime", la, lo)
+            val n = nx * ny
+            val aqi = Array(times.size) { FloatArray(n) { Float.NaN } }
+            val dust = Array(times.size) { FloatArray(n) { Float.NaN } }
+            val idx = HashMap<Long, Int>(); times.forEachIndexed { i, t -> idx[t] = i }
+            for (k in 0 until min(arr.size, n)) {
+                val h = arr[k].getJSONObject("hourly")
+                val t = h.getJSONArray("time")
+                val a = h.optJSONArray("us_aqi"); val d = h.optJSONArray("dust")
+                for (s in 0 until t.length()) {
+                    // Line the hours up by time, since the two services may start at different hours.
+                    val i = idx[t.getLong(s)] ?: continue
+                    if (a != null && !a.isNull(s)) aqi[i][k] = a.getDouble(s).toFloat()
+                    if (d != null && !d.isNull(s)) dust[i][k] = d.getDouble(s).toFloat()
+                }
+            }
+            fields["aqi"] = aqi; fields["dust"] = dust
+            return true
+        } catch (e: Exception) {
+            return false
+        } finally {
+            airBusy = false
+        }
+    }
+
     fun covers(lon0: Double, lat0: Double, lon1: Double, lat1: Double) =
         lon0 >= lons.first() && lon1 <= lons.last() && lat0 >= lats.last() && lat1 <= lats.first()
 
@@ -293,35 +327,51 @@ class Grid(
             "snow" to "snowfall",
         )
 
+        private const val CHUNK = 200
+        private const val HOURS = "&past_hours=24&forecast_hours=144"
+
+        /** Downloads many places in pieces, so no address gets too long. */
+        fun fetchPoints(base: String, la: List<String>, lo: List<String>): List<JSONObject> {
+            val out = ArrayList<JSONObject>()
+            var i = 0
+            while (i < la.size) {
+                val e = min(i + CHUNK, la.size)
+                val raw = Net.text(base + "&latitude=" + la.subList(i, e).joinToString(",") +
+                    "&longitude=" + lo.subList(i, e).joinToString(","), 60000)
+                if (raw.trimStart().startsWith("[")) {
+                    val a = JSONArray(raw); for (k in 0 until a.length()) out.add(a.getJSONObject(k))
+                } else out.add(JSONObject(raw))
+                i = e
+            }
+            return out
+        }
+
         /** Rows evenly spaced on the map (not in latitude), so the picture lines up with it. */
         fun fetch(lon0: Double, lat0: Double, lon1: Double, lat1: Double, nx: Int, ny: Int): Grid {
             val lons = DoubleArray(nx) { lon0 + (lon1 - lon0) * it / (nx - 1) }
             val y0 = Merc.y(lat1); val y1 = Merc.y(lat0)
             val ys = DoubleArray(ny) { y0 + (y1 - y0) * it / (ny - 1) }
             val lats = DoubleArray(ny) { Merc.lat(ys[it]) }
-            val la = StringBuilder(); val lo = StringBuilder()
+            val la = ArrayList<String>(); val lo = ArrayList<String>()
             for (j in 0 until ny) for (i in 0 until nx) {
-                if (la.isNotEmpty()) { la.append(','); lo.append(',') }
-                la.append(String.format(java.util.Locale.US, "%.3f", lats[j]))
-                lo.append(String.format(java.util.Locale.US, "%.3f", lons[i]))
+                la.add(String.format(java.util.Locale.US, "%.2f", lats[j]))
+                lo.add(String.format(java.util.Locale.US, "%.2f", lons[i]))
             }
-            val raw = Net.text(
-                "https://api.open-meteo.com/v1/forecast?latitude=$la&longitude=$lo" +
-                    "&hourly=" + VARS.values.joinToString(",") +
-                    "&forecast_hours=48&timezone=GMT&timeformat=unixtime&wind_speed_unit=kmh",
-                45000,
-            )
-            val arr: JSONArray = if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONArray().put(JSONObject(raw))
-            val first = arr.getJSONObject(0).getJSONObject("hourly").getJSONArray("time")
+            val base = "https://api.open-meteo.com/v1/forecast?hourly=" + VARS.values.joinToString(",") +
+                HOURS + "&timezone=GMT&timeformat=unixtime&wind_speed_unit=kmh"
+            // ECMWF's 9 km model first; if it is unavailable, Open-Meteo's own choice for the area.
+            var model = "ECMWF IFS 9 km"
+            val arr = try { fetchPoints("$base&models=ecmwf_ifs", la, lo) } catch (e: Exception) { model = ""; fetchPoints(base, la, lo) }
+            val first = arr[0].getJSONObject("hourly").getJSONArray("time")
             val nt = first.length()
             val times = LongArray(nt) { first.getLong(it) }
             val n = nx * ny
             val fields = HashMap<String, Array<FloatArray>>()
             for (key in VARS.keys) fields[key] = Array(nt) { FloatArray(n) { Float.NaN } }
-            for (k in 0 until min(arr.length(), n)) {
-                val h = arr.getJSONObject(k).getJSONObject("hourly")
+            for (k in 0 until min(arr.size, n)) {
+                val h = arr[k].getJSONObject("hourly")
                 for ((key, name) in VARS) {
-                    val a = h.optJSONArray(name) ?: continue
+                    val a = h.optJSONArray(name) ?: h.optJSONArray(name + "_ecmwf_ifs") ?: continue
                     val f = fields[key]!!
                     for (s in 0 until min(nt, a.length())) f[s][k] = if (a.isNull(s)) Float.NaN else a.getDouble(s).toFloat()
                 }
@@ -350,37 +400,9 @@ class Grid(
                 }
             }
             fields["precip"] = precip
-            try {
-                airQuality(la.toString(), lo.toString(), times, n, fields)
-            } catch (e: Exception) {
-                // The map still works without it.
-            }
-            return Grid(nx, ny, lons, lats, ys, times, fields, System.currentTimeMillis())
+            return Grid(nx, ny, lons, lats, ys, times, fields, System.currentTimeMillis(), la, lo, model)
         }
 
-        private fun airQuality(la: String, lo: String, times: LongArray, n: Int, fields: HashMap<String, Array<FloatArray>>) {
-            val raw = Net.text(
-                "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=$la&longitude=$lo" +
-                    "&hourly=us_aqi,dust&forecast_hours=48&timezone=GMT&timeformat=unixtime",
-                45000,
-            )
-            val arr: JSONArray = if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONArray().put(JSONObject(raw))
-            val aqi = Array(times.size) { FloatArray(n) { Float.NaN } }
-            val dust = Array(times.size) { FloatArray(n) { Float.NaN } }
-            for (k in 0 until min(arr.length(), n)) {
-                val h = arr.getJSONObject(k).getJSONObject("hourly")
-                val t = h.getJSONArray("time")
-                val a = h.optJSONArray("us_aqi"); val d = h.optJSONArray("dust")
-                for (s in 0 until t.length()) {
-                    // Line the hours up by time, since the two services may start at different hours.
-                    val idx = times.indexOf(t.getLong(s))
-                    if (idx < 0) continue
-                    if (a != null && !a.isNull(s)) aqi[idx][k] = a.getDouble(s).toFloat()
-                    if (d != null && !d.isNull(s)) dust[idx][k] = d.getDouble(s).toFloat()
-                }
-            }
-            fields["aqi"] = aqi; fields["dust"] = dust
-        }
     }
 }
 

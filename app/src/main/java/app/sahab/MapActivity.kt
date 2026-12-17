@@ -38,6 +38,7 @@ class MapActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var timeText: TextView
     private lateinit var seek: SeekBar
+    private lateinit var ticks: TicksView
     private lateinit var play: Button
     private lateinit var legend: LegendView
     private lateinit var note: TextView
@@ -80,8 +81,8 @@ class MapActivity : Activity() {
             Mode("صور الغيوم", 1, legend = Legend({ if (MapColors.light) 0xFF465469.toInt() else 0xFFF0F4FA.toInt() }, 0f, 1f, listOf(0.5f to "غيوم حقيقية من القمر الصناعي")),
                 note = "صور Meteosat بالأشعة تحت الحمراء لآخر 3 ساعات. يحتوي على بيانات EUMETSAT Meteosat ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)}."),
             Mode("المطر", 2, GridStyle("precip", MapColors::precip, under = GridStyle("cloud", MapColors::cloudUnder)),
-                Legend(MapColors::rain, 0.1f, 35f, listOf(0.2f to "رذاذ", 1.2f to "خفيف", 7f to "معتدل", 30f to "غزير")),
-                note = "المطر والثلج المتوقعان مع الغيوم، 48 ساعة. الثلج بلون فاتح."),
+                Legend(MapColors::rain, 0.1f, 34f, listOf(0.6f to "خفيف", 4f to "معتدل", 16f to "غزير", 31f to "شديد")),
+                note = "المطر والثلج المتوقعان مع الغيوم، من أمس حتى 6 أيام قادمة. الثلج بلون فاتح."),
             Mode("الحرارة", 2, GridStyle("temp", MapColors::temp, deg), tempLegend, note = "درجة الحرارة المتوقعة على ارتفاع مترين."),
             Mode("المحسوسة", 2, GridStyle("feel", MapColors::temp, deg), tempLegend, note = "الحرارة كما يشعر بها الجسم مع الرياح والرطوبة."),
             Mode("الرياح", 2, GridStyle("wind", MapColors::wind, particles = true),
@@ -232,6 +233,8 @@ class MapActivity : Activity() {
             override fun onStopTrackingTouch(s: SeekBar) {}
         })
         bottom.addView(seek, LinearLayout.LayoutParams(-1, dp(36f).toInt()))
+        ticks = TicksView(this, seek)
+        bottom.addView(ticks, LinearLayout.LayoutParams(-1, dp(20f).toInt()))
         legend = LegendView(this)
         bottom.addView(legend, LinearLayout.LayoutParams(-1, dp(34f).toInt()))
         note = TextView(this)
@@ -352,6 +355,7 @@ class MapActivity : Activity() {
         val f = frames()
         if (f.isEmpty()) return
         seek.max = (f.size - 1) * STEPS
+        ticks.set(f.map { it.time }.toLongArray(), false)
         f.forEach { map.prefetch(it.layer) }
         pos = 0f
         show()
@@ -372,10 +376,10 @@ class MapActivity : Activity() {
         val v = visible()
         val g = map.grid
         val span = v[2] - v[0]
-        val fresh = g != null && System.currentTimeMillis() - g.fetched < 45 * 60_000
+        val fresh = g != null && System.currentTimeMillis() - g.fetched < 90 * 60_000
         val gSpan = g?.let { it.lons.last() - it.lons.first() } ?: 0.0
         val fits = g != null && g.covers(v[0], v[1], v[2], v[3]) && gSpan < span * 3.5
-        if (!force && fresh && fits) { afterGrid(); then?.invoke(); return }
+        if (!force && fresh && fits) { if (needsAir()) loadAir(g!!); afterGrid(); then?.invoke(); return }
         if (gridBusy || System.currentTimeMillis() - lastGridTry < 4000) return
         if (span > 300) { if (modes[mode].kind == 2) timeText.text = "قرّب الخريطة قليلاً لعرض التوقعات"; return }
         gridBusy = true
@@ -386,13 +390,13 @@ class MapActivity : Activity() {
         val lon0 = v[0] - mx; val lon1 = v[2] + mx
         val lat0 = max(-80.0, v[1] - my); val lat1 = min(80.0, v[3] + my)
         val aspect = abs(Merc.y(lat0) - Merc.y(lat1)) / abs(Merc.x(lon1) - Merc.x(lon0))
-        val nx = 12
-        val ny = (nx * aspect).toInt().coerceIn(6, 18)
+        val nx = 18
+        val ny = (nx * aspect).toInt().coerceIn(8, 28)
         Thread {
             val result = try { Grid.fetch(lon0, lat0, lon1, lat1, nx, ny) } catch (e: Exception) { null }
             ui.post {
                 gridBusy = false
-                if (result != null) map.grid = result
+                if (result != null) { map.grid = result; pos = 0f; if (needsAir()) loadAir(result) }
                 if (modes[mode].kind == 2) {
                     if (result == null) timeText.text = "تعذّر تحميل التوقعات. تحقق من الإنترنت." else afterGrid()
                 }
@@ -401,10 +405,24 @@ class MapActivity : Activity() {
         }.start()
     }
 
+    private fun needsAir() = modes[mode].style?.key.let { it == "aqi" || it == "dust" }
+
+    private fun loadAir(g: Grid) {
+        if (g.hasAir || g.airBusy) return
+        Thread {
+            if (g.addAir()) ui.post {
+                if (map.grid === g) { map.invalidate(); map.pin?.let { if (info.visibility == View.VISIBLE) updatePoint(it[0], it[1]) } }
+            }
+        }.start()
+    }
+
     private fun afterGrid() {
         val g = map.grid ?: return
         seek.max = (g.times.size - 1) * STEPS
+        ticks.set(g.times, true)
         if (pos == 0f) pos = nowPos(g)
+        note.text = modes[mode].note + (if (g.model.isNotEmpty()) " النموذج: ECMWF بدقة 9 كم." else "") + " البيانات عبر Open-Meteo."
+        note.append(if (prefs.cartoKey.isBlank()) "\n© OpenStreetMap contributors" else "\n© OpenStreetMap contributors, © CARTO")
         show()
         map.invalidate()
     }
@@ -463,8 +481,8 @@ class MapActivity : Activity() {
                     hold--
                     if (hold == 0) { pos = if (md.kind == 2) map.grid?.let { nowPos(it) } ?: 0f else 0f; show() }
                 } else {
-                    // Pictures: one every 0.7 s. Forecast: one hour every 0.8 s.
-                    pos += if (md.kind == 2) 1f / 24f else 1f / 21f
+                    // Pictures: one every 0.7 s. Forecast: one hour every 0.26 s, so the 6 days play in under a minute.
+                    pos += if (md.kind == 2) 1f / 8f else 1f / 21f
                     if (pos >= last) { pos = last.toFloat(); hold = 45 }
                     show()
                 }
@@ -477,6 +495,7 @@ class MapActivity : Activity() {
     private fun showPoint(lon: Double, lat: Double) {
         info.visibility = View.VISIBLE
         val g = map.grid
+        if (g != null) loadAir(g)
         if (g == null || g.at("temp", 0f, lon, lat).isNaN()) {
             info.text = "جارٍ تحميل التوقعات لهذه النقطة…"
             ensureGrid(force = false) { map.pin?.let { updatePoint(it[0], it[1]) } }
@@ -543,6 +562,45 @@ class MapActivity : Activity() {
             for ((v, s) in lg.ticks) {
                 val x = (w - w * (v - lg.from) / (lg.to - lg.from)).coerceIn(dp(24f), w - dp(24f))
                 c.drawText(s, x, height - dp(2f), p)
+            }
+        }
+    }
+
+    /** Day marks under the time slider, with the present moment in orange. */
+    class TicksView(ctx: Context, private val bar: SeekBar) : View(ctx) {
+        private var times = LongArray(0)
+        private var days = true
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val zone = java.util.TimeZone.getDefault()
+
+        fun set(t: LongArray, byDay: Boolean) { times = t; days = byDay; invalidate() }
+
+        override fun onDraw(c: Canvas) {
+            if (times.size < 2) return
+            val t0 = times.first(); val t1 = times.last()
+            val l = bar.paddingLeft.toFloat(); val r = width - bar.paddingRight.toFloat()
+            val rtl = bar.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            fun px(t: Long): Float { val f = (t - t0).toFloat() / (t1 - t0); return if (rtl) r - (r - l) * f else l + (r - l) * f }
+            p.color = Palette.DIM; p.strokeWidth = dp(1f); p.textSize = dp(11f); p.textAlign = Paint.Align.CENTER
+            if (days) {
+                val cal = java.util.Calendar.getInstance(zone)
+                val fmt = java.text.SimpleDateFormat("EEE", java.util.Locale("ar"))
+                var t = t0
+                while (t <= t1) {
+                    cal.timeInMillis = t * 1000
+                    if (cal.get(java.util.Calendar.HOUR_OF_DAY) == 0) {
+                        c.drawLine(px(t), 0f, px(t), dp(5f), p)
+                        if (t + 43200 <= t1) c.drawText(fmt.format(java.util.Date((t + 43200) * 1000)), px(t + 43200), dp(16f), p)
+                    }
+                    t += 3600
+                }
+            } else {
+                for (t in times) if (t % 1800 == 0L) c.drawLine(px(t), 0f, px(t), dp(5f), p)
+            }
+            val now = System.currentTimeMillis() / 1000
+            if (now in t0..(t1 + 600)) {
+                p.color = 0xFFFF9F43.toInt(); p.strokeWidth = dp(2f)
+                val x = px(min(now, t1)); c.drawLine(x, 0f, x, dp(9f), p)
             }
         }
     }
