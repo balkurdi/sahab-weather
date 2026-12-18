@@ -13,7 +13,7 @@ import java.net.URLEncoder
  * Nothing is sent while CODE is empty.
  */
 object Counter {
-    const val CODE = ""
+    const val CODE = "balkurdi"
 
     fun hit(ctx: Context) {
         if (CODE.isEmpty()) return

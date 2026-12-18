@@ -1115,7 +1115,7 @@ function initMap() {
 // ---------- Visitor count ----------
 // One hit on GoatCounter each time the page opens: the path and the screen size only.
 // GoatCounter works out the country and the device type itself. Nothing is sent while COUNTER is empty.
-const COUNTER = '';
+const COUNTER = 'balkurdi';
 function countVisit() {
   if (!COUNTER) return;
   const q = new URLSearchParams({ p: '/iphone', t: 'Sahab web', s: [screen.width, screen.height, devicePixelRatio].join(','), rnd: Date.now() });
