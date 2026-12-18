@@ -41,6 +41,8 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
     private val prefs = Prefs(act)
     private lateinit var timeText: TextView
     private lateinit var seek: SeekBar
+    private lateinit var speedBt: Button
+    private fun speedText() = prefs.speed.let { if (it % 1f == 0f) it.toInt().toString() else it.toString() } + "×"
     private lateinit var ticks: TicksView
     private lateinit var play: Button
     private lateinit var legend: LegendView
@@ -254,7 +256,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         }.start()
     }
 
-    /** Meteosat infrared pictures from EUMETSAT's public map service, the last three hours. */
+    /** Meteosat infrared pictures from EUMETSAT's public map service: the last 12 hours, one every half hour. */
     private fun loadSat() {
         val light = prefs.mapLight
         if (sat.isNotEmpty() && satLight == light && System.currentTimeMillis() - satAt < 10 * 60_000) { afterFrames(); return }
@@ -265,7 +267,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
             for (ws in listOf("msg_iodc", "msg_fes")) {
                 try {
                     val caps = Net.text("https://view.eumetsat.int/geoserver/$ws/ir108/ows?service=WMS&version=1.3.0&request=GetCapabilities", 30000)
-                    val times = Sat.times(caps).takeLast(13)
+                    val times = Sat.times(caps).takeLast(49).let { l -> l.filterIndexed { i, _ -> (l.size - 1 - i) % 2 == 0 } }
                     if (times.isEmpty()) continue
                     val filter = cloudFilter(light)
                     list = times.map { (t, iso) ->
@@ -420,8 +422,8 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
                     hold--
                     if (hold == 0) { pos = if (md.kind == 2) map.grid?.let { nowPos(it) } ?: 0f else 0f; show() }
                 } else {
-                    // Pictures: one every 0.7 s. Forecast: one hour every 0.26 s, so the 6 days play in under a minute.
-                    pos += if (md.kind == 2) 1f / 8f else 1f / 21f
+                    // At 1×, pictures: one every 0.7 s; forecast: one hour every 0.26 s. The speed button multiplies this.
+                    pos += (if (md.kind == 2) 1f / 8f else 1f / 21f) * prefs.speed
                     if (pos >= last) { pos = last.toFloat(); hold = 45 }
                     show()
                 }
@@ -630,6 +632,16 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         play = pill("❚❚")
         play.setOnClickListener { setPlaying(!playing) }
         row.addView(play)
+        speedBt = pill(speedText())
+        speedBt.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        speedBt.setOnClickListener {
+            prefs.speed = SPEEDS[(SPEEDS.indexOf(prefs.speed) + 1) % SPEEDS.size]
+            speedBt.text = speedText()
+            if (!playing) setPlaying(true)
+        }
+        val spLp = LinearLayout.LayoutParams(-2, -2)
+        spLp.marginStart = dp(8f).toInt()
+        row.addView(speedBt, spLp)
         timeText = TextView(context)
         timeText.setTextColor(Palette.TEXT); timeText.textSize = 16f
         timeText.gravity = Gravity.CENTER
@@ -666,6 +678,9 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
     companion object {
         /** Slider steps per hour or per picture. */
         const val STEPS = 20
+        /** Play speeds: 1.25×, 2× and 4×. */
+        val SPEEDS = listOf(1.25f, 2f, 4f)
+
 
         // Shared by the small and the full map, so each picture loop and forecast is downloaded once.
         private var radar: List<Frame> = emptyList()
@@ -739,7 +754,7 @@ object Sat {
                 } ?: 900
                 if (step <= 0) continue
                 // Only the end of a long range is needed.
-                var t = max(a, b - 4 * 3600)
+                var t = max(a, b - 13 * 3600)
                 t = a + ((t - a + step - 1) / step) * step
                 while (t <= b) { out.add(t to iso.format(java.util.Date(t * 1000))); t += step }
             } else {

@@ -587,6 +587,10 @@ function menuDialog() {
 // ---------- Map ----------
 const STEPS = 20;
 let map = null, mode = store.get('mapMode', 2), playing = true, pos = 0, hold = 0, full = false;
+// Play speed: 1.25×, 2× or 4×, kept between visits.
+const SPEEDS = [1.25, 2, 4];
+let speed = SPEEDS.includes(store.get('speed', 1.25)) ? store.get('speed', 1.25) : 1.25;
+const speedText = () => speed + '×';
 let radar = [], radarAt = 0, sat = [], satAt = 0, grid = null, gridBusy = false, lastGridTry = 0, pin = null, pinMarker = null, placeMarker = null, checkMarker = null;
 const tf = v => r0(v) + '°';
 const TEMP_LEGEND = { fn: C.temp, from: -10, to: 45, ticks: [[-10, '-10°'], [0, '0°'], [10, '10°'], [20, '20°'], [30, '30°'], [40, '40°']] };
@@ -612,7 +616,8 @@ const mercLat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI
 
 const VARS = { temp: 'temperature_2m', feel: 'apparent_temperature', rain: 'precipitation', wind: 'wind_speed_10m', dir: 'wind_direction_10m', cloud: 'cloud_cover', dew: 'dew_point_2m', uv: 'uv_index', pres: 'pressure_msl', snow: 'snowfall' };
 
-const GRID_HOURS = '&past_hours=24&forecast_hours=144';
+// Three days back and six days ahead.
+const GRID_HOURS = '&past_hours=72&forecast_hours=144';
 const CHUNK = 200;
 async function fetchPoints(base, la, lo) {
   const parts = [];
@@ -800,7 +805,7 @@ function satTimes(xml) {
       const mm = /PT(?:(\d+)H)?(?:(\d+)M)?/.exec(b[2]);
       const st = mm ? (+(mm[1] || 0)) * 3600 + (+(mm[2] || 0)) * 60 : 900;
       if (!st || isNaN(a) || isNaN(e)) continue;
-      let t = Math.max(a, e - 4 * 3600); t = a + Math.ceil((t - a) / st) * st;
+      let t = Math.max(a, e - 13 * 3600); t = a + Math.ceil((t - a) / st) * st;
       for (; t <= e; t += st) out.push(t);
     } else { const t = Date.parse(b[0]) / 1000; if (!isNaN(t)) out.push(t); }
   }
@@ -823,6 +828,10 @@ async function loadRadar() {
   } catch (e) { if (MODES[mode].kind === 'radar') $('mtime').textContent = S.radarFailed; }
 }
 
+// The last 12 hours of satellite pictures, one every half hour, ending with the newest.
+const SAT_FRAMES = 25;
+const halfHourly = list => list.slice(-(SAT_FRAMES * 2 - 1)).filter((_, i, a) => (a.length - 1 - i) % 2 === 0);
+
 async function loadSat() {
   if (sat.length && Date.now() - satAt < 10 * 60000) return afterFrames();
   $('mtime').textContent = S.loadingSat;
@@ -831,14 +840,14 @@ async function loadSat() {
   for (const w of ['msg_iodc', 'msg_fes']) {
     try {
       const r = await fetch(`https://view.eumetsat.int/geoserver/${w}/ir108/ows?service=WMS&version=1.3.0&request=GetCapabilities`);
-      times = satTimes(await r.text()).slice(-13);
+      times = halfHourly(satTimes(await r.text()));
       if (times.length) { ws = w; break; }
     } catch (e) { /* The service may not allow this page to read its list; guess the times below. */ }
   }
   if (!times.length) {
     // Pictures come every 15 minutes and appear about half an hour later.
     const last = Math.floor((Date.now() / 1000 - 40 * 60) / 900) * 900;
-    times = [...Array(13)].map((_, i) => last - (12 - i) * 900);
+    times = [...Array(SAT_FRAMES)].map((_, i) => last - (SAT_FRAMES - 1 - i) * 1800);
   }
   sat.forEach(f => map.removeLayer(f.layer));
   sat = times.map(t => ({
@@ -964,8 +973,8 @@ function tick(ts) {
   const last = md.kind === 'grid' ? (grid ? grid.times.length - 1 : 0) : frames().length - 1;
   if (last <= 0) return;
   if (hold > 0) { if (--hold === 0) { pos = md.kind === 'grid' ? nowPos(grid) : 0; show(); } return; }
-  // Pictures: one every 0.7 s. Forecast: one hour every 0.26 s.
-  pos += md.kind === 'grid' ? 1 / 8 : 1 / 21;
+  // At 1×, pictures: one every 0.7 s; forecast: one hour every 0.26 s. The speed button multiplies this.
+  pos += (md.kind === 'grid' ? 1 / 8 : 1 / 21) * speed;
   if (pos >= last) { pos = last; hold = 45; }
   show();
 }
@@ -1105,6 +1114,8 @@ function initMap() {
   $('me').onclick = () => map.setView([place().lat, place().lon], 7);
   $('theme').onclick = () => { store.set('mapLight', !store.get('mapLight', true)); applyTheme(); };
   $('playBtn').onclick = () => setPlaying(!playing);
+  $('speedBtn').textContent = speedText();
+  $('speedBtn').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('speed', speed); $('speedBtn').textContent = speedText(); if (!playing) setPlaying(true); };
   $('nowBtn').onclick = () => { setPlaying(false); pos = MODES[mode].kind === 'grid' ? (grid ? nowPos(grid) : 0) : Math.max(0, frames().length - 1); show(); };
   $('seek').oninput = () => { setPlaying(false); pos = $('seek').value / STEPS; show(); };
   $('info').onclick = () => { $('info').hidden = true; pin = null; if (pinMarker) { map.removeLayer(pinMarker); pinMarker = null; } };

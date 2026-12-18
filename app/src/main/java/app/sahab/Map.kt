@@ -251,7 +251,7 @@ class Grid(
         airBusy = true
         try {
             val arr = fetchPoints("https://air-quality-api.open-meteo.com/v1/air-quality?hourly=us_aqi,dust" +
-                "&past_hours=24&forecast_hours=120&timezone=GMT&timeformat=unixtime", la, lo)
+                "&past_hours=72&forecast_hours=120&timezone=GMT&timeformat=unixtime", la, lo)
             val n = nx * ny
             val aqi = Array(times.size) { FloatArray(n) { Float.NaN } }
             val dust = Array(times.size) { FloatArray(n) { Float.NaN } }
@@ -329,7 +329,8 @@ class Grid(
         )
 
         private const val CHUNK = 200
-        private const val HOURS = "&past_hours=24&forecast_hours=144"
+        // Three days back and six days ahead.
+        private const val HOURS = "&past_hours=72&forecast_hours=144"
 
         /** Downloads many places in pieces, so no address gets too long. */
         fun fetchPoints(base: String, la: List<String>, lo: List<String>): List<JSONObject> {
