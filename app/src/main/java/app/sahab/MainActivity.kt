@@ -79,6 +79,7 @@ class MainActivity : Activity() {
         fc?.let { bind(it) }
         if (!prefs.askedPerms) askPermissions() else refresh(false)
         Alerts.schedule(this)
+        if (b == null) Counter.hit(this)
     }
 
     override fun onResume() {
@@ -710,6 +711,7 @@ class MainActivity : Activity() {
                                 "• الخريطة: © OpenStreetMap contributors، وCARTO إن أضفت مفتاحها.\n" +
                                 "• أسماء الأماكن من خدمة الخرائط في الهاتف.\n" +
                                 "• سجلّ الفحوص محفوظ على هذا الهاتف فقط، ولا يُرسل إلا حين تضغط مشاركة.\n" +
+                                (if (Counter.CODE.isEmpty()) "" else "• عند كل فتح يُرسل سحاب عدّاً بلا هوية إلى GoatCounter، يُعرف منه البلد ونوع الجهاز فقط، دون موقعك الدقيق أو سجلّ الفحوص.\n") +
                                 "• تنبيه المطر يفحص كل نصف ساعة تقريباً.\n\n" +
                                 "الإصدار ",
                             "A personal weather app.\n\n" +
@@ -719,6 +721,7 @@ class MainActivity : Activity() {
                                 "• Map: © OpenStreetMap contributors, and CARTO if you add its key.\n" +
                                 "• Place names come from the phone's map service.\n" +
                                 "• The check history stays on this phone and is sent only when you press Share.\n" +
+                                (if (Counter.CODE.isEmpty()) "" else "• Each time it opens, Sahab sends an anonymous count to GoatCounter that shows only the country and the device type, not your exact location or your check history.\n") +
                                 "• The rain alert checks about every half hour.\n\n" +
                                 "Version ",
                         ) + packageManager.getPackageInfo(packageName, 0).versionName,

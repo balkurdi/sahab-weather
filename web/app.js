@@ -578,7 +578,7 @@ function menuDialog() {
     $('mHistory').onclick = historyDialog;
     $('mRefresh').onclick = () => { d.close(); refresh(); };
     $('mLang').onclick = () => { store.set('lang', LANG === 'ar' ? 'en' : 'ar'); store.set('gps', null); location.reload(); };
-    $('mAbout').onclick = () => dialog(`<h3>${esc(S.about)}</h3><p>${esc(S.aboutText)}</p><p class="dim small">${esc(S.aboutNote)}</p>` + closeRow(), d2 => { $('closeD').onclick = () => d2.close(); });
+    $('mAbout').onclick = () => dialog(`<h3>${esc(S.about)}</h3><p>${esc(S.aboutText)}</p><p class="dim small">${esc(S.aboutNote)}</p>` + (COUNTER ? `<p class="dim small">${esc(S.aboutCount)}</p>` : '') + closeRow(), d2 => { $('closeD').onclick = () => d2.close(); });
   });
 }
 
@@ -1112,6 +1112,16 @@ function initMap() {
   requestAnimationFrame(tick);
 }
 
+// ---------- Visitor count ----------
+// One hit on GoatCounter each time the page opens: the path and the screen size only.
+// GoatCounter works out the country and the device type itself. Nothing is sent while COUNTER is empty.
+const COUNTER = '';
+function countVisit() {
+  if (!COUNTER) return;
+  const q = new URLSearchParams({ p: '/iphone', t: 'Sahab web', s: [screen.width, screen.height, devicePixelRatio].join(','), rnd: Date.now() });
+  new Image().src = `https://${COUNTER}.goatcounter.com/count?${q}`;
+}
+
 // ---------- Start ----------
 document.querySelectorAll('[data-t]').forEach(el => { el.textContent = S[el.dataset.t]; });
 $('placeBtn').onclick = placesDialog;
@@ -1122,6 +1132,7 @@ $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').cl
 window.addEventListener('resize', () => { if (fc) render(); if (map) { drawLegend(); drawTicks(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && fc && Date.now() - fc.fetched > 20 * 60000) refresh(); });
 initMap();
+countVisit();
 if (location.hash === '#map') { history.replaceState(null, '', location.pathname); setFull(true); }
 refresh();
 }
