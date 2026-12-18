@@ -559,6 +559,7 @@ class MainActivity : Activity() {
                         "I couldn't find your location, so this is Amman. You can pick a place from the menu.")
                 }
             }
+            if (place.gps && prefs.gpsKnown) Counter.country(this, place.lat, place.lon) else Counter.country(this, null, null)
             val result = try { Weather.fetch(this, place) } catch (e: Exception) {
                 err = L.t("تعذّر التحديث. تحقق من الإنترنت.", "Couldn't update. Check the internet.")
                 null
@@ -711,7 +712,7 @@ class MainActivity : Activity() {
                                 "• الخريطة: © OpenStreetMap contributors، وCARTO إن أضفت مفتاحها.\n" +
                                 "• أسماء الأماكن من خدمة الخرائط في الهاتف.\n" +
                                 "• سجلّ الفحوص محفوظ على هذا الهاتف فقط، ولا يُرسل إلا حين تضغط مشاركة.\n" +
-                                (if (Counter.CODE.isEmpty()) "" else "• عند كل فتح يُرسل سحاب عدّاً بلا هوية إلى GoatCounter، يُعرف منه البلد ونوع الجهاز فقط، دون موقعك الدقيق أو سجلّ الفحوص.\n") +
+                                (if (Counter.CODE.isEmpty()) "" else "• عند كل فتح يُرسل سحاب عدّاً بلا هوية إلى GoatCounter، يُعرف منه البلد ونوع الجهاز فقط. البلد يؤخذ من موقع الهاتف إن سمحت به، ولا تُرسل المدينة ولا الإحداثيات ولا سجلّ الفحوص.\n") +
                                 "• تنبيه المطر يفحص كل نصف ساعة تقريباً.\n\n" +
                                 "الإصدار ",
                             "A personal weather app.\n\n" +
@@ -721,7 +722,7 @@ class MainActivity : Activity() {
                                 "• Map: © OpenStreetMap contributors, and CARTO if you add its key.\n" +
                                 "• Place names come from the phone's map service.\n" +
                                 "• The check history stays on this phone and is sent only when you press Share.\n" +
-                                (if (Counter.CODE.isEmpty()) "" else "• Each time it opens, Sahab sends an anonymous count to GoatCounter that shows only the country and the device type, not your exact location or your check history.\n") +
+                                (if (Counter.CODE.isEmpty()) "" else "• Each time it opens, Sahab sends an anonymous count to GoatCounter that shows only the country and the device type. The country comes from the phone's location if you allow it; the town, the coordinates and your check history are never sent.\n") +
                                 "• The rain alert checks about every half hour.\n\n" +
                                 "Version ",
                         ) + packageManager.getPackageInfo(packageName, 0).versionName,

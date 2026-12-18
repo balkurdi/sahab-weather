@@ -171,6 +171,7 @@ async function nameFor(lat, lon) {
     const town = a.city || a.town || a.village || a.municipality || a.county || a.state;
     const name = [local, town].filter((v, i, arr) => v && arr.indexOf(v) === i).join(SEP) || null;
     if (name) store.set(key, name);
+    if (a.country_code) store.set('cc:' + lat.toFixed(1) + ',' + lon.toFixed(1), a.country_code.toUpperCase());
     return name;
   } catch (e) { return null; }
 }
@@ -226,6 +227,7 @@ async function refresh() {
       const known = gpsPlace && gpsPlace.lang === LANG && gpsPlace.name && Math.abs(gpsPlace.lat - g.lat) < 0.003 && Math.abs(gpsPlace.lon - g.lon) < 0.003;
       gpsPlace = { name: known ? gpsPlace.name : (await nameFor(g.lat, g.lon)) || coords(g.lat, g.lon), lat: g.lat, lon: g.lon, acc: g.acc, lang: LANG, at: Date.now() };
       store.set('gps', gpsPlace);
+      countCountry(g.lat, g.lon);
     }
   }
   const p = place();
@@ -1119,6 +1121,23 @@ const COUNTER = 'balkurdi';
 function countVisit() {
   if (!COUNTER) return;
   const q = new URLSearchParams({ p: '/iphone', t: 'Sahab web', s: [screen.width, screen.height, devicePixelRatio].join(','), rnd: Date.now() });
+  new Image().src = `https://${COUNTER}.goatcounter.com/count?${q}`;
+}
+
+// The country of the phone's own location, sent once per opening as an event named
+// "country/<name>", so a VPN or the internet provider's address can't change it.
+// Only the country is sent: no town, no coordinates.
+let countrySent = false;
+async function countCountry(lat, lon) {
+  if (!COUNTER || countrySent) return;
+  countrySent = true;
+  const key = 'cc:' + lat.toFixed(1) + ',' + lon.toFixed(1);
+  let cc = store.get(key, null);
+  if (!cc) { await nameFor(lat, lon); cc = store.get(key, null); }
+  if (!cc) return;
+  let name = cc;
+  try { name = new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc; } catch (e) { }
+  const q = new URLSearchParams({ p: 'country/' + name, t: 'Country (from location)', e: 'true', rnd: Date.now() });
   new Image().src = `https://${COUNTER}.goatcounter.com/count?${q}`;
 }
 
