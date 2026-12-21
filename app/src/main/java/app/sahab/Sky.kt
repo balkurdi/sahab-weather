@@ -194,6 +194,9 @@ object Summary {
 object Icons {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    /** Seconds for the moving picture on the main screen; below 0 the picture stands still. */
+    var t = -1f
+
     fun draw(c: Canvas, kind: Kind, day: Boolean, cx: Float, cy: Float, size: Float) {
         val s = size / 2
         when (kind) {
@@ -213,7 +216,10 @@ object Icons {
             Kind.FOG -> {
                 cloud(c, cx, cy - s * 0.2f, s * 0.7f, 0xFFC5CCD6.toInt())
                 p.color = 0xFFC5CCD6.toInt(); p.strokeWidth = s * 0.1f; p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
-                for (i in 0..2) c.drawLine(cx - s * 0.75f + i * s * 0.1f, cy + s * (0.45f + i * 0.2f), cx + s * 0.75f - i * s * 0.15f, cy + s * (0.45f + i * 0.2f), p)
+                for (i in 0..2) {
+                    val dx = if (t >= 0) sin(t * 0.8f + i * 1.7f) * s * 0.1f else 0f
+                    c.drawLine(cx - s * 0.75f + i * s * 0.1f + dx, cy + s * (0.45f + i * 0.2f), cx + s * 0.75f - i * s * 0.15f + dx, cy + s * (0.45f + i * 0.2f), p)
+                }
                 p.style = Paint.Style.FILL
             }
             Kind.DRIZZLE, Kind.RAIN, Kind.HEAVY -> {
@@ -241,7 +247,13 @@ object Icons {
                 b.lineTo(cx + s * 0.06f, cy + s * 0.38f)
                 b.close()
                 p.color = 0xFFFFD34D.toInt(); p.style = Paint.Style.FILL
+                if (t >= 0) {
+                    // Two quick flashes every three seconds.
+                    val ph = t % 3f
+                    p.alpha = if (ph < 0.1f || ph in 0.22f..0.3f) 255 else 110
+                }
                 c.drawPath(b, p)
+                p.alpha = 255
             }
         }
     }
@@ -249,12 +261,13 @@ object Icons {
     private fun sun(c: Canvas, cx: Float, cy: Float, r: Float) {
         p.style = Paint.Style.FILL
         p.color = 0xFFFFC23D.toInt()
-        c.drawCircle(cx, cy, r * 0.62f, p)
+        c.drawCircle(cx, cy, r * 0.62f * (if (t >= 0) 1f + 0.03f * sin(t * 2f) else 1f), p)
         p.style = Paint.Style.STROKE
         p.strokeWidth = r * 0.14f
         p.strokeCap = Paint.Cap.ROUND
+        val turn = if (t >= 0) t * 0.35 else 0.0
         for (i in 0 until 8) {
-            val a = Math.PI * i / 4
+            val a = Math.PI * i / 4 + turn
             c.drawLine(
                 cx + (cos(a) * r * 0.85f).toFloat(), cy + (sin(a) * r * 0.85f).toFloat(),
                 cx + (cos(a) * r * 1.15f).toFloat(), cy + (sin(a) * r * 1.15f).toFloat(), p,
@@ -263,7 +276,8 @@ object Icons {
         p.style = Paint.Style.FILL
     }
 
-    private fun moon(c: Canvas, cx: Float, cy: Float, r: Float) {
+    private fun moon(c: Canvas, cx: Float, cy0: Float, r: Float) {
+        val cy = if (t >= 0) cy0 + sin(t * 1.1f) * r * 0.06f else cy0
         val a = Path(); a.addCircle(cx, cy, r * 0.8f, Path.Direction.CW)
         val b = Path(); b.addCircle(cx + r * 0.45f, cy - r * 0.3f, r * 0.7f, Path.Direction.CW)
         a.op(b, Path.Op.DIFFERENCE)
@@ -272,7 +286,8 @@ object Icons {
         c.drawPath(a, p)
     }
 
-    fun cloud(c: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+    fun cloud(c: Canvas, cx0: Float, cy: Float, r: Float, color: Int) {
+        val cx = if (t >= 0) cx0 + sin(t * 0.7f + cy * 0.01f) * r * 0.07f else cx0
         val path = Path()
         path.addCircle(cx - r * 0.45f, cy + r * 0.1f, r * 0.42f, Path.Direction.CW)
         path.addCircle(cx + r * 0.05f, cy - r * 0.15f, r * 0.55f, Path.Direction.CW)
@@ -292,7 +307,16 @@ object Icons {
         val x0 = cx - gap * (n - 1) / 2
         for (i in 0 until n) {
             val x = x0 + i * gap
-            c.drawLine(x + s * 0.08f, cy - s * 0.12f, x - s * 0.08f, cy + s * 0.22f, p)
+            if (t >= 0) {
+                // Each drop falls a short way and fades, then starts again.
+                val ph = (t * 1.3f + i * 0.37f) % 1f
+                val dy = ph * s * 0.3f
+                p.alpha = (255 * (1f - ph * ph)).toInt()
+                c.drawLine(x + s * 0.08f - ph * s * 0.06f, cy - s * 0.12f + dy, x - s * 0.08f - ph * s * 0.06f, cy + s * 0.22f + dy, p)
+                p.alpha = 255
+            } else {
+                c.drawLine(x + s * 0.08f, cy - s * 0.12f, x - s * 0.08f, cy + s * 0.22f, p)
+            }
         }
         p.style = Paint.Style.FILL
     }
@@ -300,6 +324,17 @@ object Icons {
     private fun flakes(c: Canvas, cx: Float, cy: Float, s: Float) {
         p.color = Color.WHITE
         p.style = Paint.Style.FILL
-        for (i in -1..1) c.drawCircle(cx + i * s * 0.32f, cy + if (abs(i) == 1) -s * 0.05f else s * 0.12f, s * 0.08f, p)
+        for (i in -1..1) {
+            var x = cx + i * s * 0.32f
+            var y = cy + if (abs(i) == 1) -s * 0.05f else s * 0.12f
+            if (t >= 0) {
+                val ph = (t * 0.55f + (i + 1) * 0.33f) % 1f
+                y += ph * s * 0.3f
+                x += sin(t * 2f + i) * s * 0.05f
+                p.alpha = (255 * (1f - ph * ph)).toInt()
+            }
+            c.drawCircle(x, y, s * 0.08f, p)
+            p.alpha = 255
+        }
     }
 }

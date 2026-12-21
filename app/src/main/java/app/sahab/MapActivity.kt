@@ -654,7 +654,12 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         seek = SeekBar(context)
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar, v: Int, user: Boolean) {
-                if (user) { pos = v / STEPS.toFloat(); show() }
+                if (user) {
+                    val before = pos.toInt()
+                    pos = v / STEPS.toFloat(); show()
+                    // A light tick each time the slider passes a whole hour or picture.
+                    if (pos.toInt() != before) s.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                }
             }
             override fun onStartTrackingTouch(s: SeekBar) = setPlaying(false)
             override fun onStopTrackingTouch(s: SeekBar) {}

@@ -43,7 +43,14 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var placeName: TextView
     private lateinit var updated: TextView
-    private lateinit var symbol: SymbolView
+    private lateinit var symbol: LiveSymbol
+    private lateinit var root: android.widget.FrameLayout
+    private lateinit var skyLayer: SkyLayer
+    private lateinit var curve: TempCurveView
+    private lateinit var sunArc: SunArcView
+    private lateinit var sunText: TextView
+    private val cards = ArrayList<View>()
+    private var firstBind = true
     private lateinit var tempText: TextView
     private lateinit var condText: TextView
     private lateinit var feelsText: TextView
@@ -128,6 +135,7 @@ class MainActivity : Activity() {
         val lp = LinearLayout.LayoutParams(-1, -2)
         lp.setMargins(s3, s2, s3, s2)
         addView(v, lp)
+        cards.add(v)
     }
 
     private fun buildUi() {
@@ -172,7 +180,7 @@ class MainActivity : Activity() {
         heroText.addView(tempText); heroText.addView(condText); heroText.addView(feelsText)
         // Text and picture share the width at the golden ratio.
         heroRow.addView(heroText, LinearLayout.LayoutParams(0, -2, 1.618f))
-        symbol = SymbolView(this)
+        symbol = LiveSymbol(this)
         heroRow.addView(symbol, LinearLayout.LayoutParams(0, dp(130f).toInt(), 1f))
         hero.addView(heroRow)
         alertsBox = LinearLayout(this)
@@ -227,6 +235,12 @@ class MainActivity : Activity() {
         todayText.setPadding(s4, s2, s4, s1)
         col.addView(todayText)
 
+        // Temperature line and rain bars for the next 24 hours.
+        val cc = card(L.t("الحرارة والمطر خلال 24 ساعة", "Temperature and rain, next 24 hours"))
+        curve = TempCurveView(this)
+        cc.addView(curve)
+        col.addCard(cc)
+
         // Hours.
         val hc = card(L.t("الساعات القادمة", "Next hours"))
         hourlyScroll = HorizontalScrollView(this)
@@ -245,6 +259,15 @@ class MainActivity : Activity() {
         wc.addView(week)
         col.addCard(wc)
 
+        // The sun today.
+        val sc = card(L.t("الشمس اليوم", "The sun today"))
+        sunText = text(15f, bold = true)
+        sunText.setPadding(0, s1, 0, s2)
+        sc.addView(sunText)
+        sunArc = SunArcView(this)
+        sc.addView(sunArc)
+        col.addCard(sc)
+
         // Details.
         val dc = card(L.t("التفاصيل الآن", "Details now"))
         details = LinearLayout(this)
@@ -258,7 +281,13 @@ class MainActivity : Activity() {
         credit.setPadding(s4, s3, s4, 0)
         col.addView(credit)
 
-        setContentView(scroll)
+        // The moving sky sits behind everything.
+        root = android.widget.FrameLayout(this)
+        skyLayer = SkyLayer(this)
+        root.addView(skyLayer, android.widget.FrameLayout.LayoutParams(-1, -1))
+        root.addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        Motion.enter(listOf(head, updated) + cards, dp(34f))
     }
 
     private fun button(s: String): Button {
@@ -287,9 +316,27 @@ class MainActivity : Activity() {
             temp >= 24 -> 0xFF1F86EC to 0xFFF08A3C
             else -> 0xFF1872E0 to 0xFF22B8CF
         }
-        scroll.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(a.toInt(), b.toInt()))
+        skyLayer.kind = k; skyLayer.day = day; skyLayer.invalidate()
+        root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(a.toInt(), b.toInt()))
         window.statusBarColor = a.toInt()
         window.navigationBarColor = b.toInt()
+    }
+
+    /** Sunrise, sunset and how much daylight is left. */
+    private fun renderSun(f: Forecast) {
+        val now = System.currentTimeMillis() / 1000
+        val d = f.days.firstOrNull { now < it.t + 86400 } ?: f.days.firstOrNull()
+        if (d == null || d.sunrise <= 0 || d.sunset <= d.sunrise) { sunText.text = "—"; return }
+        sunArc.tz = f.tz; sunArc.rise = d.sunrise; sunArc.set = d.sunset; sunArc.invalidate()
+        fun dur(sec: Long): String {
+            val h = sec / 3600; val m = (sec % 3600) / 60
+            return if (L.en) "${h} h ${m} min" else "$h س $m د"
+        }
+        sunText.text = L.t("طول النهار ", "Daylight ") + dur(d.sunset - d.sunrise) + when {
+            now < d.sunrise -> L.t("  •  الشروق بعد ", "  •  sunrise in ") + dur(d.sunrise - now)
+            now < d.sunset -> L.t("  •  الغروب بعد ", "  •  sunset in ") + dur(d.sunset - now)
+            else -> L.t("  •  غربت الشمس", "  •  the sun has set")
+        }
     }
 
     private fun bind(f: Forecast) {
@@ -299,12 +346,16 @@ class MainActivity : Activity() {
         val c = f.current
         val age = (System.currentTimeMillis() - f.fetched) / 1000
         updated.text = L.t("حُدّث ", "Updated ") + Fmt.ago(age) + L.t(" • اضغط للتحديث", " • tap to refresh")
-        tempText.text = Fmt.temp(c.temp)
+        val shownTemp = tempText.text.toString().replace("°", "").trim().toDoubleOrNull() ?: if (firstBind) 0.0 else c.temp
+        Motion.countTo(tempText, shownTemp, c.temp)
         condText.text = Wmo.text(c.code)
         val d0 = f.days.firstOrNull()
         feelsText.text = L.t("يُشعَر بها ", "Feels like ") + Fmt.temp(c.feels) +
             (if (d0 != null) "  •  ↑ " + Fmt.temp(d0.max) + "  ↓ " + Fmt.temp(d0.min) else "")
         symbol.kind = Wmo.kind(c.code); symbol.day = c.isDay; symbol.invalidate()
+        curve.tz = f.tz; curve.hours = f.hoursAhead(); curve.invalidate()
+        renderSun(f)
+        if (firstBind) { curve.reveal(); sunArc.reveal(); firstBind = false }
         sky(Wmo.kind(c.code), c.isDay, c.temp)
 
         val now = System.currentTimeMillis() / 1000
