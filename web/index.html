@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<canvas id="skyLayer" aria-hidden="true"></canvas>
 <main id="home">
   <header class="top">
     <button id="placeBtn" class="place">…</button>
@@ -78,6 +79,10 @@
     <p id="nextNote" class="foot"></p>
   </section>
   <section class="card">
+    <h2 data-t="curveTitle"></h2>
+    <canvas id="curve" class="chart"></canvas>
+  </section>
+  <section class="card">
     <p id="today" class="lead"></p>
     <div class="hscroll"><canvas id="hourly"></canvas></div>
   </section>
@@ -85,6 +90,11 @@
     <h2 data-t="tenDays"></h2>
     <p id="week" class="sub"></p>
     <div id="days"></div>
+  </section>
+  <section class="card">
+    <h2 data-t="sunTitle"></h2>
+    <p id="sunText" class="lead"></p>
+    <canvas id="sunArc" class="chart"></canvas>
   </section>
   <section class="card">
     <h2 data-t="details"></h2>

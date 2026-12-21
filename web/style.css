@@ -111,4 +111,12 @@ dialog input{width:100%;font-size:17px;padding:var(--s3);border-radius:var(--s3)
 .list.scroll{max-height:55vh;overflow-y:auto}
 .row{display:flex;gap:var(--s2);justify-content:flex-end;flex-wrap:wrap;margin-top:var(--s3)}
 dialog .pill{background:rgba(255,255,255,.12)}
-@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}body::before{transition:none}}
+#skyLayer{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none}
+/* Cards rise and fade in one after another when the page opens. */
+@keyframes rise{from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:none}}
+#home>header,#home>#updated,#home>section{animation:rise .52s cubic-bezier(.2,.8,.3,1) both}
+#home>section:nth-of-type(1){animation-delay:.06s}#home>section:nth-of-type(2){animation-delay:.12s}#home>section:nth-of-type(3){animation-delay:.18s}
+#home>section:nth-of-type(4){animation-delay:.24s}#home>section:nth-of-type(5){animation-delay:.3s}#home>section:nth-of-type(6){animation-delay:.36s}
+#home>section:nth-of-type(7){animation-delay:.42s}#home>section:nth-of-type(8){animation-delay:.48s}#home>section:nth-of-type(n+9){animation-delay:.54s}
+.pill,button{transition:transform .15s ease}.pill:active,button:active{transform:scale(.94)}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto;animation:none!important;transition:none!important}body::before{transition:none}#skyLayer{display:none}}

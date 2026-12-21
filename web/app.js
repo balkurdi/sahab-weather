@@ -246,11 +246,12 @@ async function refresh() {
 function render() {
   const f = fc, now = Date.now() / 1000, p = place(), p0 = places[Math.min(sel, places.length - 1)];
   $('updated').textContent = S.updated(hhmm(f.fetched / 1000, f.tz));
-  $('temp').textContent = deg(f.cur.temp);
+  countTemp(f.cur.temp);
   $('cond').textContent = WMO[f.cur.code] || '';
   const d0 = f.days[0];
   $('feel').textContent = S.feelLine(deg(f.cur.feel), deg(d0.max), deg(d0.min));
-  drawSymbol($('sym'), kind(f.cur.code), f.cur.day);
+  live.kind = kind(f.cur.code); live.day = f.cur.day;
+  drawSymbol($('sym'), live.kind, live.day, MOVE ? nowSec() : -1);
   skyTheme(kind(f.cur.code), f.cur.day, f.cur.temp);
   renderAlerts(f);
   // Where this check was made.
@@ -264,8 +265,11 @@ function render() {
   $('nextNote').textContent = quarterIsEstimate(p.lat, p.lon) ? S.estimateNote : '';
   drawNext(f, now);
   $('today').textContent = S.todayLine(WMO[d0.code] || '', deg(d0.max), deg(d0.min), d0.prob >= 20 ? d0.prob : 0);
+  drawCurve(f, now, firstRender);
   drawHourly(f, now);
   renderDays(f);
+  renderSun(f, now, firstRender);
+  firstRender = false;
   const c = f.cur;
   const rows = [
     [S.humidity, c.hum + '%'], [S.wind, `${windDir(c.dir)} ${r0(c.wind)} ${S.kmh}`],
@@ -274,6 +278,187 @@ function render() {
     [S.sunrise, hhmm(d0.rise, f.tz)], [S.sunset, hhmm(d0.set, f.tz)],
   ];
   $('details').innerHTML = rows.map(([a, b]) => `<div><span>${esc(a)}</span>${esc(b)}</div>`).join('');
+}
+
+// ---------- Motion: the live sky, the moving picture, the temperature curve, the sun ----------
+// Everything stands still when the phone asks for less motion.
+const MOVE = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const nowSec = () => (performance.now() / 1000) % 3600;
+const live = { kind: 'clear', day: true };
+let firstRender = true, shownTemp = null, tempAnim = 0;
+
+// The temperature counts up (or down) to its new value.
+function countTemp(to) {
+  const el = $('temp');
+  if (!MOVE || isNaN(to)) { el.textContent = deg(to); shownTemp = to; return; }
+  const from = shownTemp == null ? 0 : shownTemp, t0 = performance.now(), id = ++tempAnim;
+  if (Math.abs(from - to) < 0.5) { el.textContent = deg(to); shownTemp = to; return; }
+  const step = ts => {
+    if (id !== tempAnim) return;
+    const k = Math.min(1, (ts - t0) / 900), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = deg(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step); else shownTemp = to;
+  };
+  requestAnimationFrame(step);
+}
+
+// Fixed scatter, so each drop and star keeps its own lane.
+const rnd01 = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+
+function drawSkyLayer(t) {
+  const cv = $('skyLayer'); if (!cv) return;
+  const w = innerWidth, h = innerHeight;
+  if (cv._w !== w || cv._h !== h) { fitCanvas(cv, w, h); cv._w = w; cv._h = h; }
+  const x = cv.getContext('2d');
+  x.clearRect(0, 0, w, h);
+  const k = live.kind, day = live.day;
+  const wet = k === 'drizzle' || k === 'rain' || k === 'heavy' || k === 'thunder';
+  // Stars on a clear or nearly clear night.
+  if (!day && (k === 'clear' || k === 'few' || k === 'partly')) {
+    for (let i = 0; i < 70; i++) {
+      const tw = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * (0.6 + rnd01(i, 3) * 1.4) + i));
+      x.fillStyle = `rgba(255,255,255,${(tw * (0.35 + 0.47 * rnd01(i, 4))).toFixed(3)})`;
+      x.beginPath(); x.arc(rnd01(i, 1) * w, rnd01(i, 2) * h * 0.6, 0.6 + rnd01(i, 5) * 1.2, 0, 7); x.fill();
+    }
+  }
+  // Soft clouds drifting slowly across.
+  if (k !== 'clear') {
+    const n = k === 'few' ? 2 : k === 'partly' ? 3 : 5;
+    x.fillStyle = (k === 'thunder' || k === 'heavy') ? 'rgba(0,0,0,.12)' : day ? 'rgba(255,255,255,.13)' : 'rgba(255,255,255,.09)';
+    for (let i = 0; i < n; i++) {
+      const size = w * (0.35 + 0.25 * rnd01(i, 7)), speed = 4 + 6 * rnd01(i, 8), span = w + size * 2;
+      const cx = ((rnd01(i, 6) * span + t * speed) % span) - size, cy = h * (0.04 + 0.42 * rnd01(i, 9));
+      x.beginPath(); x.ellipse(cx, cy, size * 0.5, size * 0.16, 0, 0, 7); x.fill();
+      x.beginPath(); x.ellipse(cx - size * 0.03, cy - size * 0.11, size * 0.23, size * 0.17, 0, 0, 7); x.fill();
+    }
+  }
+  // Rain streaks falling at a slight slant.
+  if (wet) {
+    const n = k === 'drizzle' ? 40 : k === 'rain' ? 80 : 130, len = k === 'drizzle' ? 8 : 16;
+    x.strokeStyle = 'rgba(191,219,255,.33)'; x.lineWidth = 1.2; x.lineCap = 'round';
+    x.beginPath();
+    for (let i = 0; i < n; i++) {
+      const speed = h * (0.7 + 0.5 * rnd01(i, 11));
+      const y = ((rnd01(i, 12) * (h + len) + t * speed) % (h + len)) - len;
+      const sx = rnd01(i, 10) * (w + h * 0.15) - y * 0.15;
+      x.moveTo(sx, y); x.lineTo(sx - len * 0.15, y + len);
+    }
+    x.stroke();
+  }
+  // Snow drifting down and swaying.
+  if (k === 'snow' || k === 'sleet') {
+    x.fillStyle = 'rgba(255,255,255,.7)';
+    const n = k === 'snow' ? 90 : 45;
+    for (let i = 0; i < n; i++) {
+      const speed = 18 + 26 * rnd01(i, 14), y = ((rnd01(i, 15) * (h + 20) + t * speed) % (h + 20)) - 10;
+      x.beginPath(); x.arc(rnd01(i, 13) * w + Math.sin(t * 0.9 + i) * 10, y, 1.2 + 1.8 * rnd01(i, 16), 0, 7); x.fill();
+    }
+  }
+  // A faint flash now and then in a storm.
+  if (k === 'thunder') { const ph = t % 7; if (ph < 0.08 || (ph > 0.2 && ph < 0.26)) { x.fillStyle = 'rgba(255,255,255,.19)'; x.fillRect(0, 0, w, h); } }
+}
+
+// One loop for the live sky and the moving picture, paused while the page is hidden.
+function liveLoop() {
+  requestAnimationFrame(liveLoop);
+  if (!MOVE || document.hidden || !fc) return;
+  const t = nowSec();
+  drawSkyLayer(t);
+  drawSymbol($('sym'), live.kind, live.day, t);
+}
+
+// The next 24 hours as a temperature line coloured from cold blue to hot red, with rain bars under it.
+function drawCurve(f, now, reveal) {
+  const cv = $('curve'); if (!cv) return;
+  const hs = f.hours.filter(h => h.t + 3600 > now).slice(0, 25);
+  if (hs.length < 2) return;
+  const w = cv.parentElement.clientWidth - 42, h = 170;
+  const t0 = performance.now();
+  const paint = grow => {
+    const x = fitCanvas(cv, w, h);
+    const padX = 14, top = 26, curveBot = h - 62, barTop = h - 46, barBot = h - 20;
+    const px = i => { const v = padX + (w - 2 * padX) * i / (hs.length - 1); return RTL ? w - v : v; };
+    const temps = hs.map(hr => hr.temp), lo = Math.min(...temps), hi = Math.max(...temps), span = Math.max(1, hi - lo);
+    const py = v => curveBot - (v - lo) / span * (curveBot - top);
+    const maxP = Math.max(2, ...hs.map(hr => hr.precip || 0)), bw = (w - 2 * padX) / hs.length * 0.6;
+    hs.forEach((hr, i) => {
+      if (hr.precip >= 0.1) {
+        const bh = Math.max(2, (hr.precip / maxP) * (barBot - barTop));
+        x.fillStyle = `rgba(90,167,255,${(0.35 + 0.65 * Math.min(1, hr.precip / maxP)).toFixed(2)})`;
+        x.beginPath(); x.roundRect ? x.roundRect(px(i) - bw / 2, barBot - bh, bw, bh, 2) : x.rect(px(i) - bw / 2, barBot - bh, bw, bh); x.fill();
+      }
+    });
+    const last = Math.max(0.0001, (hs.length - 1) * grow);
+    const cs = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+    const g = x.createLinearGradient(0, curveBot, 0, top);
+    g.addColorStop(0, cs(C.tempSolid(lo))); g.addColorStop(1, cs(C.tempSolid(hi)));
+    x.strokeStyle = g; x.lineWidth = 3.5; x.lineCap = 'round'; x.lineJoin = 'round';
+    x.beginPath(); x.moveTo(px(0), py(temps[0]));
+    for (let i = 1; i < hs.length && i <= last + 1; i++) {
+      const ax = px(i - 1), ay = py(temps[i - 1]);
+      let bx = px(i), by = py(temps[i]);
+      if (i > last) { const fr = last - (i - 1); bx = ax + (bx - ax) * fr; by = ay + (by - ay) * fr; }
+      const mx = (ax + bx) / 2;
+      x.bezierCurveTo(mx, ay, mx, by, bx, by);
+    }
+    x.stroke();
+    x.textAlign = 'center';
+    const iHi = temps.indexOf(hi), iLo = temps.indexOf(lo);
+    [...new Set([iHi, iLo])].forEach(i => {
+      if (i > last) return;
+      x.fillStyle = cs(C.tempSolid(temps[i])); x.beginPath(); x.arc(px(i), py(temps[i]), 4.5, 0, 7); x.fill();
+      x.fillStyle = '#fff'; x.font = '600 13px ' + FONT;
+      x.fillText(deg(temps[i]), px(i), i === iHi ? py(temps[i]) - 9 : py(temps[i]) + 19);
+    });
+    x.fillStyle = 'rgba(255,255,255,.72)'; x.font = '11px ' + FONT;
+    for (let i = 0; i < hs.length; i += 3) x.fillText(i === 0 ? S.now : fmtTime(hs[i].t, f.tz, { hour: 'numeric' }), px(i), h - 4);
+  };
+  if (!reveal || !MOVE) return paint(1);
+  const step = ts => { const k = Math.min(1, (ts - t0) / 1100), e = 1 - Math.pow(1 - k, 2.5); paint(e); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+// Where the sun is now between sunrise and sunset, and how much daylight is left.
+function renderSun(f, now, reveal) {
+  const d = f.days.find(dd => now < dd.t + 86400) || f.days[0];
+  const cv = $('sunArc');
+  if (!d || !d.rise || !d.set || d.set <= d.rise || !cv) { $('sunText').textContent = '—'; return; }
+  const dur = sec => S.duration(Math.floor(sec / 3600), Math.floor((sec % 3600) / 60));
+  $('sunText').textContent = S.daylight(dur(d.set - d.rise)) +
+    (now < d.rise ? ' · ' + S.sunriseIn(dur(d.rise - now)) : now < d.set ? ' · ' + S.sunsetIn(dur(d.set - now)) : ' · ' + S.sunGone);
+  const w = cv.parentElement.clientWidth - 42, h = Math.round(w / 1.618 / 1.5) + 34;
+  const frac = Math.min(1, Math.max(0, (now - d.rise) / (d.set - d.rise)));
+  const t0 = performance.now();
+  const paint = fr => {
+    const x = fitCanvas(cv, w, h);
+    const base = h - 30, r = Math.min(w * 0.42, base - 10), cx = w / 2;
+    // Sunrise sits at the start of reading: left in English, right in Arabic.
+    const ang = v => RTL ? Math.PI * v : Math.PI * (1 - v);
+    x.setLineDash([4, 5]); x.strokeStyle = 'rgba(255,255,255,.33)'; x.lineWidth = 2;
+    x.beginPath(); x.arc(cx, base, r, Math.PI, 2 * Math.PI); x.stroke();
+    x.setLineDash([]); x.strokeStyle = '#ffc23d'; x.lineWidth = 3;
+    x.beginPath();
+    if (RTL) x.arc(cx, base, r, 2 * Math.PI - Math.PI * fr, 2 * Math.PI); else x.arc(cx, base, r, Math.PI, Math.PI + Math.PI * fr);
+    x.stroke();
+    x.strokeStyle = 'rgba(255,255,255,.33)'; x.lineWidth = 1; x.beginPath(); x.moveTo(8, base); x.lineTo(w - 8, base); x.stroke();
+    const a = ang(fr), sx = cx + Math.cos(a) * r, sy = base - Math.sin(a) * r;
+    x.fillStyle = 'rgba(255,194,61,.33)'; x.beginPath(); x.arc(sx, sy, 13, 0, 7); x.fill();
+    x.fillStyle = now >= d.rise && now <= d.set ? '#ffc23d' : '#9aa6b6'; x.beginPath(); x.arc(sx, sy, 7.5, 0, 7); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.75)'; x.font = '12px ' + FONT;
+    x.textAlign = RTL ? 'right' : 'left'; x.fillText(S.sunrise + ' ' + hhmm(d.rise, f.tz), RTL ? w - 10 : 10, h - 8);
+    x.textAlign = RTL ? 'left' : 'right'; x.fillText(S.sunset + ' ' + hhmm(d.set, f.tz), RTL ? 10 : w - 10, h - 8);
+  };
+  if (!reveal || !MOVE) return paint(frac);
+  const step = ts => { const k = Math.min(1, (ts - t0) / 1400), e = 1 - Math.pow(1 - k, 3); paint(frac * e); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+// A light buzz each time the time slider passes a whole hour, where the phone allows it.
+// iPhone browsers don't offer this, so there it does nothing.
+let lastBuzz = -1;
+function buzzOnHour(v) {
+  const whole = Math.floor(v);
+  if (whole !== lastBuzz) { lastBuzz = whole; try { navigator.vibrate && navigator.vibrate(8); } catch (e) { } }
 }
 
 // ---------- Colours of the page, from the sky ----------
@@ -460,47 +645,68 @@ function renderDays(f) {
 }
 
 // Weather symbols drawn with plain shapes.
-function drawSymbol(cv, k, day) {
+function drawSymbol(cv, k, day, tm = -1) {
   const x = cv.getContext('2d');
   x.clearRect(0, 0, cv.width, cv.height);
-  drawSymbolAt(x, k, day, cv.width / 2, cv.height / 2, cv.width * 0.9);
+  drawSymbolAt(x, k, day, cv.width / 2, cv.height / 2, cv.width * 0.9, tm);
 }
-function drawSymbolAt(x, k, day, cx, cy, size) {
-  const s = size / 2;
+// tm is seconds for the moving picture on the main screen; below 0 the picture stands still.
+function drawSymbolAt(x, k, day, cx, cy, size, tm = -1) {
+  const s = size / 2, live = tm >= 0;
   const sun = (a, b, r) => {
-    x.fillStyle = '#ffc93c'; x.beginPath(); x.arc(a, b, r, 0, 7); x.fill();
+    x.fillStyle = '#ffc93c'; x.beginPath(); x.arc(a, b, r * (live ? 1 + 0.03 * Math.sin(tm * 2) : 1), 0, 7); x.fill();
     x.strokeStyle = '#ffc93c'; x.lineWidth = r * 0.22; x.lineCap = 'round';
     for (let i = 0; i < 8; i++) {
-      const g = i * Math.PI / 4;
+      const g = i * Math.PI / 4 + (live ? tm * 0.35 : 0);
       x.beginPath(); x.moveTo(a + Math.cos(g) * r * 1.35, b + Math.sin(g) * r * 1.35); x.lineTo(a + Math.cos(g) * r * 1.75, b + Math.sin(g) * r * 1.75); x.stroke();
     }
   };
   const moon = (a, b, r) => {
+    if (live) b += Math.sin(tm * 1.1) * r * 0.06;
     x.fillStyle = '#e9e4c8'; x.beginPath(); x.arc(a, b, r, 0, 7); x.fill();
     x.globalCompositeOperation = 'destination-out'; x.beginPath(); x.arc(a + r * 0.55, b - r * 0.35, r * 0.85, 0, 7); x.fill();
     x.globalCompositeOperation = 'source-over';
   };
   const cloud = (a, b, r, col) => {
+    if (live) a += Math.sin(tm * 0.7 + b * 0.01) * r * 0.07;
     x.fillStyle = col; x.beginPath();
     x.arc(a - r * 0.45, b + r * 0.1, r * 0.45, 0, 7); x.arc(a + r * 0.05, b - r * 0.2, r * 0.6, 0, 7); x.arc(a + r * 0.55, b + r * 0.12, r * 0.42, 0, 7);
     x.fill(); x.fillRect(a - r * 0.45, b + r * 0.1, r, r * 0.45);
   };
   const drops = (a, b, n) => {
     x.strokeStyle = '#5aa7ff'; x.lineWidth = s * 0.1; x.lineCap = 'round';
-    for (let i = 0; i < n; i++) { const dx = a + (i - (n - 1) / 2) * s * 0.32; x.beginPath(); x.moveTo(dx + s * 0.06, b - s * 0.12); x.lineTo(dx - s * 0.06, b + s * 0.12); x.stroke(); }
+    for (let i = 0; i < n; i++) {
+      const dx = a + (i - (n - 1) / 2) * s * 0.32;
+      // Each drop falls a short way and fades, then starts again.
+      const ph = live ? (tm * 1.3 + i * 0.37) % 1 : 0, dy = ph * s * 0.3, sl = ph * s * 0.05;
+      x.globalAlpha = live ? 1 - ph * ph : 1;
+      x.beginPath(); x.moveTo(dx + s * 0.06 - sl, b - s * 0.12 + dy); x.lineTo(dx - s * 0.06 - sl, b + s * 0.12 + dy); x.stroke();
+    }
+    x.globalAlpha = 1;
   };
-  const flakes = (a, b) => { x.fillStyle = '#e4f1ff'; for (let i = -1; i <= 1; i++) { x.beginPath(); x.arc(a + i * s * 0.32, b + (i % 2) * s * 0.08, s * 0.08, 0, 7); x.fill(); } };
+  const flakes = (a, b) => {
+    x.fillStyle = '#e4f1ff';
+    for (let i = -1; i <= 1; i++) {
+      const ph = live ? (tm * 0.55 + (i + 1) * 0.33) % 1 : 0;
+      x.globalAlpha = live ? 1 - ph * ph : 1;
+      x.beginPath(); x.arc(a + i * s * 0.32 + (live ? Math.sin(tm * 2 + i) * s * 0.05 : 0), b + (i % 2) * s * 0.08 + ph * s * 0.3, s * 0.08, 0, 7); x.fill();
+    }
+    x.globalAlpha = 1;
+  };
   const sky = (a, b, r) => day ? sun(a, b, r) : moon(a, b, r * 1.1);
   if (k === 'clear') sky(cx, cy, s * 0.5);
   else if (k === 'few') { sky(cx - s * 0.15, cy - s * 0.15, s * 0.42); cloud(cx + s * 0.25, cy + s * 0.35, s * 0.45, '#e8edf3'); }
   else if (k === 'partly') { sky(cx - s * 0.25, cy - s * 0.3, s * 0.38); cloud(cx + s * 0.1, cy + s * 0.2, s * 0.7, '#e8edf3'); }
-  else if (k === 'fog') { cloud(cx, cy - s * 0.2, s * 0.7, '#c5ccd6'); x.strokeStyle = '#c5ccd6'; x.lineWidth = s * 0.1; for (let i = 0; i < 3; i++) { x.beginPath(); x.moveTo(cx - s * 0.7, cy + s * (0.45 + i * 0.2)); x.lineTo(cx + s * 0.7, cy + s * (0.45 + i * 0.2)); x.stroke(); } }
+  else if (k === 'fog') { cloud(cx, cy - s * 0.2, s * 0.7, '#c5ccd6'); x.strokeStyle = '#c5ccd6'; x.lineWidth = s * 0.1; for (let i = 0; i < 3; i++) { const d = live ? Math.sin(tm * 0.8 + i * 1.7) * s * 0.1 : 0; x.beginPath(); x.moveTo(cx - s * 0.7 + d, cy + s * (0.45 + i * 0.2)); x.lineTo(cx + s * 0.7 + d, cy + s * (0.45 + i * 0.2)); x.stroke(); } }
   else if (k === 'drizzle' || k === 'rain' || k === 'heavy') { cloud(cx, cy - s * 0.25, s * 0.75, '#dde3ea'); drops(cx, cy + s * 0.45, k === 'drizzle' ? 2 : k === 'rain' ? 3 : 4); }
   else if (k === 'snow') { cloud(cx, cy - s * 0.25, s * 0.75, '#dde3ea'); flakes(cx, cy + s * 0.5); }
   else if (k === 'sleet') { cloud(cx, cy - s * 0.25, s * 0.75, '#dde3ea'); drops(cx - s * 0.2, cy + s * 0.45, 2); flakes(cx + s * 0.25, cy + s * 0.5); }
   else if (k === 'thunder') {
     cloud(cx, cy - s * 0.25, s * 0.75, '#9aa6b6');
+    // Two quick flashes every three seconds.
+    if (live) { const ph = tm % 3; x.globalAlpha = (ph < 0.1 || (ph > 0.22 && ph < 0.3)) ? 1 : 0.45; }
     x.fillStyle = '#ffd23f'; x.beginPath(); x.moveTo(cx + s * 0.05, cy); x.lineTo(cx - s * 0.2, cy + s * 0.45); x.lineTo(cx, cy + s * 0.45); x.lineTo(cx - s * 0.12, cy + s * 0.85); x.lineTo(cx + s * 0.25, cy + s * 0.3); x.lineTo(cx + s * 0.05, cy + s * 0.3); x.closePath(); x.fill();
+    x.globalAlpha = 1;
   } else { cloud(cx + s * 0.25, cy - s * 0.2, s * 0.55, '#9aa6b6'); cloud(cx - s * 0.05, cy + s * 0.15, s * 0.75, '#dde3ea'); }
 }
 
@@ -1117,12 +1323,13 @@ function initMap() {
   $('speedBtn').textContent = speedText();
   $('speedBtn').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('speed', speed); $('speedBtn').textContent = speedText(); if (!playing) setPlaying(true); };
   $('nowBtn').onclick = () => { setPlaying(false); pos = MODES[mode].kind === 'grid' ? (grid ? nowPos(grid) : 0) : Math.max(0, frames().length - 1); show(); };
-  $('seek').oninput = () => { setPlaying(false); pos = $('seek').value / STEPS; show(); };
+  $('seek').oninput = () => { setPlaying(false); pos = $('seek').value / STEPS; buzzOnHour(pos); show(); };
   $('info').onclick = () => { $('info').hidden = true; pin = null; if (pinMarker) { map.removeLayer(pinMarker); pinMarker = null; } };
   window.addEventListener('popstate', () => { if (full && location.hash !== '#map') setFull(false, true); });
   applyTheme();
   setMode(Math.min(mode, MODES.length - 1));
   requestAnimationFrame(tick);
+  requestAnimationFrame(liveLoop);
 }
 
 // ---------- Visitor count ----------
