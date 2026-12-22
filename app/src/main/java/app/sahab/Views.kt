@@ -22,11 +22,22 @@ fun View.dp(v: Float) = context.dp(v)
 object Palette {
     const val BG_TOP = 0xFF16233A.toInt()
     const val BG_BOTTOM = 0xFF0B1220.toInt()
-    const val CARD = 0x1FFFFFFF
-    const val TEXT = 0xFFF2F5FA.toInt()
-    const val DIM = 0xFFA6B1C2.toInt()
-    const val RAIN = 0xFF5AA7FF.toInt()
-    const val LINE = 0x33FFFFFF
+    const val CARD = 0xFFFFFFFF.toInt()
+    const val PAGE = 0xFFEEF1F8.toInt()
+    const val TEXT = 0xFF1B2A5E.toInt()
+    const val DIM = 0xFF4A5680.toInt()
+    const val RAIN = 0xFF3D6BFF.toInt()
+    const val LINE = 0x261B2A5E
+    /** Light text for dark surfaces: the map's controls and the home-screen widget. */
+    const val ON_DARK = 0xFFF2F5FA.toInt()
+    const val ON_DARK_DIM = 0xFFA6B1C2.toInt()
+
+    /** Soft tile colours and their ink, for the coloured cards. */
+    val TILES = listOf(
+        0xFFD9F1E4.toInt() to 0xFF12452C.toInt(), 0xFFFFE9C7.toInt() to 0xFF5A3600.toInt(),
+        0xFFE7E0FF.toInt() to 0xFF2E1F6B.toInt(), 0xFFFFDEDE.toInt() to 0xFF6B1D1D.toInt(),
+        0xFFD6E4FF.toInt() to 0xFF1B2A5E.toInt(), 0xFFD3F1F4.toInt() to 0xFF0E4A52.toInt(),
+    )
 
     private val tStops = floatArrayOf(-20f, -5f, 5f, 12f, 20f, 28f, 36f, 45f)
     private val tCols = intArrayOf(
@@ -207,7 +218,7 @@ class HourlyView(ctx: Context) : View(ctx) {
                     path.cubicTo(mx, ty(hours[i - 1].temp), mx, ty(h.temp), cx(i), ty(h.temp))
                 }
             }
-            p.style = Paint.Style.STROKE; p.strokeWidth = dp(2.5f); p.color = 0xCCFFFFFF.toInt()
+            p.style = Paint.Style.STROKE; p.strokeWidth = dp(2.5f); p.color = 0xCC1B2A5E.toInt()
             c.drawPath(path, p)
             p.style = Paint.Style.FILL
             p.textSize = dp(13f)

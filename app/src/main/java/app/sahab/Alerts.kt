@@ -160,23 +160,23 @@ object Widgets {
         val right = if (L.en) pad else w - pad
         val sign = if (L.en) -1 else 1
         p.textAlign = if (L.en) Paint.Align.LEFT else Paint.Align.RIGHT
-        p.color = Palette.TEXT
+        p.color = Palette.ON_DARK
         p.textSize = 14 * s
         p.typeface = Typeface.DEFAULT_BOLD
         c.drawText(place.name, right, pad + 12 * s, p)
         p.typeface = Typeface.DEFAULT
         if (f == null) {
-            p.color = Palette.DIM
+            p.color = Palette.ON_DARK_DIM
             c.drawText(L.t("افتح البرنامج لتحميل الطقس", "Open the app to load the weather"), right, pad + 40 * s, p)
             return bmp
         }
         val cur = f.current
         p.textSize = 40 * s
-        p.color = Palette.TEXT
+        p.color = Palette.ON_DARK
         c.drawText(Fmt.temp(cur.temp), right, pad + 58 * s, p)
         val tw = p.measureText(Fmt.temp(cur.temp))
         p.textSize = 13 * s
-        p.color = Palette.DIM
+        p.color = Palette.ON_DARK_DIM
         c.drawText(Wmo.text(cur.code), right - sign * (tw + 10 * s), pad + 40 * s, p)
         val d0 = f.days.firstOrNull()
         if (d0 != null) c.drawText("↑ " + Fmt.temp(d0.max) + "  ↓ " + Fmt.temp(d0.min), right - sign * (tw + 10 * s), pad + 58 * s, p)
@@ -184,7 +184,7 @@ object Widgets {
         Icons.draw(c, Wmo.kind(cur.code), cur.isDay, if (L.en) w - pad - iconSize / 2 else pad + iconSize / 2, pad + iconSize / 2 + 4 * s, iconSize)
         var y = pad + 82 * s
         if (y < h - 8 * s) {
-            p.color = Palette.TEXT
+            p.color = Palette.ON_DARK
             p.textSize = 13 * s
             val sentence = Summary.nextHours(cur, f.quarters).first
             c.drawText(sentence, right, y, p)
@@ -197,10 +197,10 @@ object Widgets {
             hours.forEachIndexed { i, hr ->
                 val cx = right - sign * colW * (i + 0.5f)
                 p.textAlign = Paint.Align.CENTER
-                p.color = Palette.DIM; p.textSize = 11 * s
+                p.color = Palette.ON_DARK_DIM; p.textSize = 11 * s
                 c.drawText(Fmt.hour(hr.t, f.tz), cx, y + 12 * s, p)
                 Icons.draw(c, Wmo.kind(hr.code), hr.isDay, cx, y + 28 * s, 20 * s)
-                p.color = Palette.TEXT; p.textSize = 13 * s
+                p.color = Palette.ON_DARK; p.textSize = 13 * s
                 c.drawText(Fmt.temp(hr.temp), cx, y + 52 * s, p)
             }
         }

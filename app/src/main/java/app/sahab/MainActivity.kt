@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     private lateinit var symbol: LiveSymbol
     private lateinit var root: android.widget.FrameLayout
     private lateinit var skyLayer: SkyLayer
+    private lateinit var heroCard: FrameLayout
+    private lateinit var heroInk: List<TextView>
     private lateinit var curve: TempCurveView
     private lateinit var sunArc: SunArcView
     private lateinit var sunText: TextView
@@ -112,18 +114,20 @@ class MainActivity : Activity() {
         return t
     }
 
-    /** A frosted card over the coloured sky. */
+    /** A white card with large round corners on the pale page. */
     private fun glass() = GradientDrawable().apply {
-        setColor(0x24FFFFFF); cornerRadius = dp(21f); setStroke(dp(1f).toInt(), 0x2EFFFFFF)
+        setColor(Palette.CARD); cornerRadius = dp(26f)
     }
+    private fun round(color: Int, r: Float) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r) }
 
     private fun card(title: String?): LinearLayout {
         val c = LinearLayout(this)
         c.orientation = LinearLayout.VERTICAL
         c.background = glass()
-        c.setPadding(s3, s3, s3, s3)
+        c.setPadding(s4, s3, s4, s4)
+        c.elevation = dp(1f)
         if (title != null) {
-            val t = text(13f, Palette.DIM, true)
+            val t = text(14f, Palette.DIM, true)
             t.text = title
             t.setPadding(0, 0, 0, s1)
             c.addView(t)
@@ -157,7 +161,7 @@ class MainActivity : Activity() {
         head.addView(placeName, LinearLayout.LayoutParams(0, -2, 1f))
         val more = button("⋯")
         more.textSize = 21f
-        more.setOnClickListener { menu(it) }
+        more.setOnClickListener { settings() }
         head.addView(more)
         col.addView(head)
         updated = text(13f, Palette.DIM)
@@ -197,7 +201,17 @@ class MainActivity : Activity() {
         checkedBox.addView(checkedText, LinearLayout.LayoutParams(0, -2, 1f))
         checkedBox.setOnClickListener { historyDialog() }
         hero.addView(checkedBox)
-        col.addCard(hero)
+        hero.background = null
+        hero.elevation = 0f
+        hero.setPadding(s4, s4, s4, s4)
+        heroCard = FrameLayout(this)
+        heroCard.clipToOutline = true
+        heroCard.background = round(0xFFC9D6FF.toInt(), 32f)
+        skyLayer = SkyLayer(this)
+        heroCard.addView(skyLayer, FrameLayout.LayoutParams(-1, -1))
+        heroCard.addView(hero, FrameLayout.LayoutParams(-1, -2))
+        heroInk = listOf(tempText, condText, feelsText, checkedText)
+        col.addCard(heroCard)
 
         // The map, right under the weather now. A tap opens it full screen.
         mapCard = card(null)
@@ -281,10 +295,8 @@ class MainActivity : Activity() {
         credit.setPadding(s4, s3, s4, 0)
         col.addView(credit)
 
-        // The moving sky sits behind everything.
         root = android.widget.FrameLayout(this)
-        skyLayer = SkyLayer(this)
-        root.addView(skyLayer, android.widget.FrameLayout.LayoutParams(-1, -1))
+        root.setBackgroundColor(Palette.PAGE)
         root.addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         Motion.enter(listOf(head, updated) + cards, dp(34f))
@@ -293,7 +305,7 @@ class MainActivity : Activity() {
     private fun button(s: String): Button {
         val bt = Button(this)
         bt.text = s; bt.isAllCaps = false; bt.setTextColor(Palette.TEXT); bt.textSize = 15f
-        bt.background = glass()
+        bt.background = round(Palette.CARD, 22f)
         bt.minWidth = 0; bt.minHeight = 0; bt.minimumWidth = 0; bt.minimumHeight = 0
         bt.setPadding(s3, s1, s3, s1)
         val lp = LinearLayout.LayoutParams(-2, -2)
@@ -302,24 +314,28 @@ class MainActivity : Activity() {
         return bt
     }
 
-    /** Colours of the page follow the sky: blue and turquoise on a fair day, orange in the heat, deep violet at night. */
+    /** The big tile takes the colour of the sky: pale blue in rain, warm yellow in sun, deep navy at night. */
     private fun sky(k: Kind, day: Boolean, temp: Double) {
-        val (a, b) = when {
-            !day && (k == Kind.CLEAR || k == Kind.FEW) -> 0xFF0C1744 to 0xFF3A1F6B
-            !day -> 0xFF141D36 to 0xFF33405F
-            k == Kind.THUNDER -> 0xFF2B2152 to 0xFF5A2F7C
-            k == Kind.SNOW || k == Kind.SLEET -> 0xFF3E5F99 to 0xFF8A9FD0
-            k == Kind.RAIN || k == Kind.HEAVY || k == Kind.DRIZZLE -> 0xFF1D3A6B to 0xFF3A63A8
-            k == Kind.FOG -> 0xFF56667C to 0xFF2F3B4E
-            k == Kind.CLOUDY -> 0xFF3F6290 to 0xFF22365A
-            temp >= 33 -> 0xFFF27A3A to 0xFFC8325C
-            temp >= 24 -> 0xFF1F86EC to 0xFFF08A3C
-            else -> 0xFF1872E0 to 0xFF22B8CF
+        val (bg, ink) = when {
+            !day && (k == Kind.CLEAR || k == Kind.FEW) -> 0xFF1E1B4B to 0xFFFFFFFF
+            !day -> 0xFF22306B to 0xFFFFFFFF
+            k == Kind.THUNDER -> 0xFFDDD0F5 to 0xFF2E1F6B
+            k == Kind.SNOW || k == Kind.SLEET -> 0xFFE3ECFF to 0xFF1B2A5E
+            k == Kind.RAIN || k == Kind.HEAVY || k == Kind.DRIZZLE -> 0xFFC9D6FF to 0xFF1B2A5E
+            k == Kind.FOG -> 0xFFE1E5EA to 0xFF2F3B4E
+            k == Kind.CLOUDY -> 0xFFD5DDEA to 0xFF1B2A5E
+            temp >= 33 -> 0xFFFFD0B5 to 0xFF6B2A10
+            temp >= 24 -> 0xFFFFE3A3 to 0xFF5A3600
+            else -> 0xFFCFE6FF to 0xFF1B2A5E
         }
         skyLayer.kind = k; skyLayer.day = day; skyLayer.invalidate()
-        root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(a.toInt(), b.toInt()))
-        window.statusBarColor = a.toInt()
-        window.navigationBarColor = b.toInt()
+        heroCard.background = round(bg.toInt(), 32f)
+        heroInk.forEach { it.setTextColor(ink.toInt()) }
+        feelsText.alpha = 0.85f; checkedText.alpha = 0.85f
+        window.statusBarColor = Palette.PAGE
+        window.navigationBarColor = Palette.PAGE
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
     }
 
     /** Sunrise, sunset and how much daylight is left. */
@@ -389,15 +405,26 @@ class MainActivity : Activity() {
             L.t("الأشعة فوق البنفسجية (اليوم)", "UV index (today)") to (d0?.let { Fmt.num(it.uv) } ?: "—"),
             L.t("الشروق والغروب", "Sunrise and sunset") to (d0?.let { Fmt.hour(it.sunrise, f.tz) + "  /  " + Fmt.hour(it.sunset, f.tz) } ?: "—"),
         )
-        for ((k, v) in rows) {
+        rows.chunked(2).forEachIndexed { ri, pair ->
             val r = LinearLayout(this)
             r.orientation = LinearLayout.HORIZONTAL
-            r.setPadding(0, s1, 0, s1)
-            val a = text(14f, Palette.DIM); a.text = k
-            val bv = text(15f); bv.text = v; bv.gravity = Gravity.END
-            r.addView(a, LinearLayout.LayoutParams(0, -2, 1f))
-            r.addView(bv)
-            details.addView(r)
+            pair.forEachIndexed { ci, (k, v) ->
+                val (bg, ink) = Palette.TILES[(ri * 2 + ci) % Palette.TILES.size]
+                val tile = LinearLayout(this)
+                tile.orientation = LinearLayout.VERTICAL
+                tile.background = round(bg, 22f)
+                tile.setPadding(s3, s3, s3, s3)
+                val a = text(13f, ink, true); a.text = k
+                val bv = text(18f, ink, true); bv.text = v; bv.setPadding(0, s1, 0, 0)
+                tile.addView(a); tile.addView(bv)
+                val lp = LinearLayout.LayoutParams(0, -1, 1f)
+                if (ci == 0) lp.marginEnd = s2
+                r.addView(tile, lp)
+            }
+            if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = s2 })
+            val rlp = LinearLayout.LayoutParams(-1, -2)
+            if (ri > 0) rlp.topMargin = s2
+            details.addView(r, rlp)
         }
     }
 
@@ -444,7 +471,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.background = GradientDrawable().apply { setColor(bg); cornerRadius = dp(13f) }
+        row.background = GradientDrawable().apply { setColor(bg); cornerRadius = dp(20f) }
         row.setPadding(s2, s2, s3, s2)
         row.addView(Glyph(this, icon, iconColor, iconFill), LinearLayout.LayoutParams(dp(34f).toInt(), dp(34f).toInt()))
         val t = text(15f, textColor, true)
@@ -462,7 +489,7 @@ class MainActivity : Activity() {
         val list = alertsFor(f)
         if (list.isEmpty()) {
             alertsBox.addView(band("ok", L.t("لا تنبيهات للأيام الثلاثة القادمة", "No alerts for the next three days"),
-                0x2E34C759, 0xFF7DEB9A.toInt(), 0, Palette.TEXT))
+                0xFFD9F1E4.toInt(), 0xFF1E8E4F.toInt(), 0, 0xFF12452C.toInt()))
             return
         }
         for (a in list) {
@@ -506,7 +533,7 @@ class MainActivity : Activity() {
         row.setPadding(0, s1, 0, s1)
         val tile = FrameLayout(this)
         tile.background = GradientDrawable().apply {
-            setColor(if (red) 0xFFFFFFFF.toInt() else 0x24FFFFFF); cornerRadius = dp(13f)
+            setColor(if (red) 0xFFFFDEDE.toInt() else Palette.PAGE); cornerRadius = dp(14f)
         }
         tile.addView(Glyph(this, icon, if (red) 0xFFFF3B30.toInt() else Palette.TEXT),
             FrameLayout.LayoutParams(dp(26f).toInt(), dp(26f).toInt(), Gravity.CENTER))
@@ -514,7 +541,7 @@ class MainActivity : Activity() {
         val words = LinearLayout(this)
         words.orientation = LinearLayout.VERTICAL
         words.setPadding(s3, 0, 0, 0)
-        val t = text(15f, if (red) 0xFFFFD0CC.toInt() else Palette.TEXT, true)
+        val t = text(15f, if (red) 0xFFC62828.toInt() else Palette.TEXT, true)
         t.text = title
         words.addView(t)
         if (sub.isNotEmpty()) { val st = text(12f, Palette.DIM); st.text = sub; words.addView(st) }
@@ -722,6 +749,137 @@ class MainActivity : Activity() {
             .show()
     }
 
+    // ---------- Settings: grouped white cards, like the rest of the app ----------
+
+    private fun settings() {
+        val d = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+        val page = LinearLayout(this)
+        page.orientation = LinearLayout.VERTICAL
+        page.layoutDirection = L.dir
+        page.setPadding(s3, s4, s3, s5)
+        val sc = ScrollView(this)
+        sc.setBackgroundColor(Palette.PAGE)
+        sc.addView(page)
+
+        val head = LinearLayout(this)
+        head.gravity = Gravity.CENTER_VERTICAL
+        val back = button(if (L.rtl) "→" else "←")
+        back.contentDescription = L.t("رجوع", "Back")
+        back.setOnClickListener { d.dismiss() }
+        head.addView(back, LinearLayout.LayoutParams(dp(44f).toInt(), dp(44f).toInt()))
+        val title = text(28f, bold = true)
+        title.text = L.t("الإعدادات", "Settings")
+        title.setPadding(s3, 0, s3, 0)
+        head.addView(title)
+        page.addView(head)
+
+        fun group(name: String, rows: List<View>) {
+            val h = text(14f, Palette.DIM, true)
+            h.text = name
+            h.setPadding(s2, s4, s2, s2)
+            page.addView(h)
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
+            box.background = glass()
+            box.setPadding(s3, s1, s3, s1)
+            rows.forEachIndexed { i, r ->
+                if (i > 0) box.addView(View(this).apply { setBackgroundColor(Palette.PAGE) }, LinearLayout.LayoutParams(-1, dp(1f).toInt()))
+                box.addView(r, LinearLayout.LayoutParams(-1, -2))
+            }
+            page.addView(box)
+        }
+        fun row(icon: String, tile: Int, label: String): LinearLayout {
+            val r = LinearLayout(this)
+            r.gravity = Gravity.CENTER_VERTICAL
+            r.minimumHeight = dp(52f).toInt()
+            val t = FrameLayout(this)
+            t.background = round(tile, 10f)
+            t.addView(Glyph(this, icon, Palette.TEXT), FrameLayout.LayoutParams(dp(20f).toInt(), dp(20f).toInt(), Gravity.CENTER))
+            r.addView(t, LinearLayout.LayoutParams(dp(32f).toInt(), dp(32f).toInt()))
+            val l = text(16f); l.text = label; l.setPadding(s3, 0, s2, 0)
+            r.addView(l, LinearLayout.LayoutParams(0, -2, 1f))
+            return r
+        }
+        fun nav(icon: String, tile: Int, label: String, value: String, go: () -> Unit): View {
+            val r = row(icon, tile, label)
+            if (value.isNotEmpty()) { val v = text(14f, Palette.DIM); v.text = value; r.addView(v) }
+            val ch = text(16f, Palette.DIM); ch.text = if (L.rtl) "  ‹" else "  ›"; r.addView(ch)
+            r.isClickable = true
+            r.setOnClickListener { go() }
+            return r
+        }
+        fun seg(icon: String, tile: Int, label: String, opts: List<String>, sel: Int, pick: (Int) -> Unit): View {
+            val r = row(icon, tile, label)
+            val g = LinearLayout(this)
+            g.background = round(Palette.PAGE, 19f)
+            g.setPadding(dp(3f).toInt(), dp(3f).toInt(), dp(3f).toInt(), dp(3f).toInt())
+            val bts = ArrayList<TextView>()
+            fun paint(on: Int) = bts.forEachIndexed { i, b ->
+                b.background = if (i == on) round(Palette.TEXT, 16f) else null
+                b.setTextColor(if (i == on) 0xFFFFFFFF.toInt() else Palette.TEXT)
+            }
+            opts.forEachIndexed { i, o ->
+                val b = text(13f, bold = true)
+                b.text = o; b.gravity = Gravity.CENTER
+                b.minWidth = dp(44f).toInt(); b.setPadding(s2, s1, s2, s1)
+                b.setOnClickListener { paint(i); pick(i) }
+                bts.add(b); g.addView(b, LinearLayout.LayoutParams(-2, dp(34f).toInt()))
+            }
+            paint(sel)
+            r.addView(g)
+            return r
+        }
+        fun toggle(icon: String, tile: Int, label: String, on: Boolean, set: (Boolean) -> Unit): View {
+            val r = row(icon, tile, label)
+            val sw = android.widget.Switch(this)
+            sw.isChecked = on
+            sw.contentDescription = label
+            sw.setOnCheckedChangeListener { _, v -> set(v) }
+            r.addView(sw)
+            r.setOnClickListener { sw.toggle() }
+            return r
+        }
+        val tl = Palette.TILES.map { it.first }
+        val green = tl[0]; val amber = tl[1]; val violet = tl[2]; val rose = tl[3]; val blue = tl[4]; val teal = tl[5]
+
+        group(L.t("الخريطة", "Map"), listOf(
+            seg("wind", blue, L.t("سرعة التشغيل", "Play speed"), MapPanel.SPEEDS.map { (if (it % 1f == 0f) it.toInt().toString() else it.toString()) + "×" },
+                MapPanel.SPEEDS.indexOf(prefs.speed).coerceAtLeast(0)) { prefs.speed = MapPanel.SPEEDS[it] },
+            seg("sun", amber, L.t("شكل الخريطة", "Map style"), listOf(L.t("فاتح", "Light"), L.t("داكن", "Dark")),
+                if (prefs.mapLight) 0 else 1) { prefs.mapLight = it == 0; mapPanel.themeChanged() },
+            nav("pin", teal, L.t("الخريطة بملء الشاشة", "Full-screen map"), "") { d.dismiss(); MapActivity.open(this) },
+        ))
+        group(L.t("التنبيهات", "Alerts"), listOf(
+            toggle("rain", blue, L.t("تنبيه المطر قبل وصوله", "Rain alert before it arrives"), prefs.alerts) {
+                prefs.alerts = it
+                Toast.makeText(this, if (it) L.t("سأنبّهك حين يقترب المطر من المكان المختار.", "I'll alert you when rain is near the chosen place.")
+                    else L.t("أوقفت تنبيه المطر.", "Rain alerts are off."), Toast.LENGTH_SHORT).show()
+            },
+        ))
+        group(L.t("المظهر", "Look"), listOf(
+            seg("ok", violet, L.t("اللغة", "Language"), listOf("العربية", "English"), if (L.en) 1 else 0) {
+                val want = if (it == 1) "en" else "ar"
+                if (want != prefs.lang) { prefs.lang = want; Widgets.update(this, null); d.dismiss(); recreate() }
+            },
+        ))
+        group(L.t("الأماكن والسجلّ", "Places and history"), listOf(
+            nav("pin", rose, L.t("الأماكن", "Places"), prefs.place().name) { d.dismiss(); placesDialog() },
+            nav("ok", green, L.t("سجلّ الفحوص", "Check history"), "") { d.dismiss(); historyDialog() },
+            nav("rain", teal, L.t("تحديث الآن", "Refresh now"), "") { d.dismiss(); refresh(true) },
+        ))
+        group(L.t("المزيد", "More"), listOf(
+            nav("sun", amber, L.t("مفتاح خريطة CARTO", "CARTO map key"), if (prefs.cartoKey.isEmpty()) L.t("اختياري", "optional") else "✓") { cartoDialog() },
+            nav("ok", violet, L.t("حول سحاب والمصادر", "About Sahab and sources"), "") { about() },
+        ))
+        d.setContentView(sc)
+        d.window?.let {
+            it.statusBarColor = Palette.PAGE; it.navigationBarColor = Palette.PAGE
+            @Suppress("DEPRECATION")
+            it.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+        d.show()
+    }
+
     // ---------- Menu ----------
 
     private fun menu(anchor: View) {
@@ -752,7 +910,15 @@ class MainActivity : Activity() {
                     recreate()
                 }
                 5 -> cartoDialog()
-                4 -> AlertDialog.Builder(this)
+                4 -> about()
+            }
+            true
+        }
+        m.show()
+    }
+
+    private fun about() {
+        AlertDialog.Builder(this)
                     .setTitle(L.t("سحاب", "Sahab"))
                     .setMessage(
                         L.t(
@@ -780,10 +946,6 @@ class MainActivity : Activity() {
                     )
                     .setPositiveButton(L.t("حسناً", "OK"), null)
                     .show()
-            }
-            true
-        }
-        m.show()
     }
 
     private fun cartoDialog() {

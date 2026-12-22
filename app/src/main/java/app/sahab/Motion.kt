@@ -121,7 +121,7 @@ class SkyLayer(ctx: Context) : LiveView(ctx) {
         // Soft clouds drifting slowly across.
         if (cloudy) {
             val n = when (kind) { Kind.FEW -> 2; Kind.PARTLY -> 3; else -> 5 }
-            val col = if (kind == Kind.THUNDER || kind == Kind.HEAVY) 0x1E000000 else if (day) 0x22FFFFFF else 0x18FFFFFF
+            val col = if (kind == Kind.THUNDER || kind == Kind.HEAVY) 0x1E000000 else if (day) 0x8CFFFFFF.toInt() else 0x18FFFFFF
             p.style = Paint.Style.FILL
             for (i in 0 until n) {
                 val size = w * (0.35f + 0.25f * r(i, 7))
@@ -142,7 +142,7 @@ class SkyLayer(ctx: Context) : LiveView(ctx) {
             p.style = Paint.Style.STROKE
             p.strokeCap = Paint.Cap.ROUND
             p.strokeWidth = dp * 1.2f
-            p.color = 0x55BFDBFF
+            p.color = if (day) 0x663D6BFF else 0x55BFDBFF
             for (i in 0 until n) {
                 val speed = h * (0.7f + 0.5f * r(i, 11))
                 val y = ((r(i, 12) * (h + len) + time * speed) % (h + len)) - len
@@ -154,7 +154,7 @@ class SkyLayer(ctx: Context) : LiveView(ctx) {
         // Snow drifting down and swaying.
         if (kind == Kind.SNOW || kind == Kind.SLEET) {
             p.style = Paint.Style.FILL
-            p.color = 0xB3FFFFFF.toInt()
+            p.color = if (day) 0x997F93C9.toInt() else 0xB3FFFFFF.toInt()
             val n = if (kind == Kind.SNOW) 90 else 45
             for (i in 0 until n) {
                 val speed = dp * (18f + 26f * r(i, 14))
@@ -294,7 +294,7 @@ class SunArcView(ctx: Context) : View(ctx) {
 
         p.style = Paint.Style.STROKE
         p.strokeWidth = dp * 2
-        p.color = 0x55FFFFFF
+        p.color = 0x401B2A5E
         p.pathEffect = DashPathEffect(floatArrayOf(dp * 4, dp * 5), 0f)
         c.drawArc(oval, 180f, 180f, false, p)
         p.pathEffect = null
@@ -303,7 +303,7 @@ class SunArcView(ctx: Context) : View(ctx) {
         val sweep = 180f * f
         if (L.en) c.drawArc(oval, 180f, sweep, false, p) else c.drawArc(oval, 360f - sweep, sweep, false, p)
 
-        p.color = 0x55FFFFFF; p.strokeWidth = dp * 1
+        p.color = 0x401B2A5E; p.strokeWidth = dp * 1
         c.drawLine(dp * 8, base, w - dp * 8, base, p)
 
         val a = ang(f)

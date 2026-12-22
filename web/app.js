@@ -307,7 +307,8 @@ const rnd01 = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5
 
 function drawSkyLayer(t) {
   const cv = $('skyLayer'); if (!cv) return;
-  const w = innerWidth, h = innerHeight;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
   if (cv._w !== w || cv._h !== h) { fitCanvas(cv, w, h); cv._w = w; cv._h = h; }
   const x = cv.getContext('2d');
   x.clearRect(0, 0, w, h);
@@ -324,7 +325,7 @@ function drawSkyLayer(t) {
   // Soft clouds drifting slowly across.
   if (k !== 'clear') {
     const n = k === 'few' ? 2 : k === 'partly' ? 3 : 5;
-    x.fillStyle = (k === 'thunder' || k === 'heavy') ? 'rgba(0,0,0,.12)' : day ? 'rgba(255,255,255,.13)' : 'rgba(255,255,255,.09)';
+    x.fillStyle = (k === 'thunder' || k === 'heavy') ? 'rgba(27,42,94,.10)' : day ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.09)';
     for (let i = 0; i < n; i++) {
       const size = w * (0.35 + 0.25 * rnd01(i, 7)), speed = 4 + 6 * rnd01(i, 8), span = w + size * 2;
       const cx = ((rnd01(i, 6) * span + t * speed) % span) - size, cy = h * (0.04 + 0.42 * rnd01(i, 9));
@@ -335,7 +336,7 @@ function drawSkyLayer(t) {
   // Rain streaks falling at a slight slant.
   if (wet) {
     const n = k === 'drizzle' ? 40 : k === 'rain' ? 80 : 130, len = k === 'drizzle' ? 8 : 16;
-    x.strokeStyle = 'rgba(191,219,255,.33)'; x.lineWidth = 1.2; x.lineCap = 'round';
+    x.strokeStyle = day ? 'rgba(61,107,255,.4)' : 'rgba(191,219,255,.33)'; x.lineWidth = 1.2; x.lineCap = 'round';
     x.beginPath();
     for (let i = 0; i < n; i++) {
       const speed = h * (0.7 + 0.5 * rnd01(i, 11));
@@ -347,7 +348,7 @@ function drawSkyLayer(t) {
   }
   // Snow drifting down and swaying.
   if (k === 'snow' || k === 'sleet') {
-    x.fillStyle = 'rgba(255,255,255,.7)';
+    x.fillStyle = day ? 'rgba(127,147,201,.6)' : 'rgba(255,255,255,.7)';
     const n = k === 'snow' ? 90 : 45;
     for (let i = 0; i < n; i++) {
       const speed = 18 + 26 * rnd01(i, 14), y = ((rnd01(i, 15) * (h + 20) + t * speed) % (h + 20)) - 10;
@@ -407,10 +408,10 @@ function drawCurve(f, now, reveal) {
     [...new Set([iHi, iLo])].forEach(i => {
       if (i > last) return;
       x.fillStyle = cs(C.tempSolid(temps[i])); x.beginPath(); x.arc(px(i), py(temps[i]), 4.5, 0, 7); x.fill();
-      x.fillStyle = '#fff'; x.font = '600 13px ' + FONT;
+      x.fillStyle = INK; x.font = '600 13px ' + FONT;
       x.fillText(deg(temps[i]), px(i), i === iHi ? py(temps[i]) - 9 : py(temps[i]) + 19);
     });
-    x.fillStyle = 'rgba(255,255,255,.72)'; x.font = '11px ' + FONT;
+    x.fillStyle = INK2; x.font = '11px ' + FONT;
     for (let i = 0; i < hs.length; i += 3) x.fillText(i === 0 ? S.now : fmtTime(hs[i].t, f.tz, { hour: 'numeric' }), px(i), h - 4);
   };
   if (!reveal || !MOVE) return paint(1);
@@ -434,17 +435,17 @@ function renderSun(f, now, reveal) {
     const base = h - 30, r = Math.min(w * 0.42, base - 10), cx = w / 2;
     // Sunrise sits at the start of reading: left in English, right in Arabic.
     const ang = v => RTL ? Math.PI * v : Math.PI * (1 - v);
-    x.setLineDash([4, 5]); x.strokeStyle = 'rgba(255,255,255,.33)'; x.lineWidth = 2;
+    x.setLineDash([4, 5]); x.strokeStyle = INKLINE; x.lineWidth = 2;
     x.beginPath(); x.arc(cx, base, r, Math.PI, 2 * Math.PI); x.stroke();
     x.setLineDash([]); x.strokeStyle = '#ffc23d'; x.lineWidth = 3;
     x.beginPath();
     if (RTL) x.arc(cx, base, r, 2 * Math.PI - Math.PI * fr, 2 * Math.PI); else x.arc(cx, base, r, Math.PI, Math.PI + Math.PI * fr);
     x.stroke();
-    x.strokeStyle = 'rgba(255,255,255,.33)'; x.lineWidth = 1; x.beginPath(); x.moveTo(8, base); x.lineTo(w - 8, base); x.stroke();
+    x.strokeStyle = INKLINE; x.lineWidth = 1; x.beginPath(); x.moveTo(8, base); x.lineTo(w - 8, base); x.stroke();
     const a = ang(fr), sx = cx + Math.cos(a) * r, sy = base - Math.sin(a) * r;
     x.fillStyle = 'rgba(255,194,61,.33)'; x.beginPath(); x.arc(sx, sy, 13, 0, 7); x.fill();
     x.fillStyle = now >= d.rise && now <= d.set ? '#ffc23d' : '#9aa6b6'; x.beginPath(); x.arc(sx, sy, 7.5, 0, 7); x.fill();
-    x.fillStyle = 'rgba(255,255,255,.75)'; x.font = '12px ' + FONT;
+    x.fillStyle = INK2; x.font = '12px ' + FONT;
     x.textAlign = RTL ? 'right' : 'left'; x.fillText(S.sunrise + ' ' + hhmm(d.rise, f.tz), RTL ? w - 10 : 10, h - 8);
     x.textAlign = RTL ? 'left' : 'right'; x.fillText(S.sunset + ' ' + hhmm(d.set, f.tz), RTL ? 10 : w - 10, h - 8);
   };
@@ -463,19 +464,18 @@ function buzzOnHour(v) {
 
 // ---------- Colours of the page, from the sky ----------
 function skyTheme(k, day, temp) {
-  let a, b, acc;
-  if (!day) [a, b, acc] = (k === 'clear' || k === 'few') ? ['#0c1744', '#3a1f6b', '#a98bff'] : ['#141d36', '#33405f', '#8fb0ff'];
-  else if (k === 'thunder') [a, b, acc] = ['#2b2152', '#5a2f7c', '#ffd23f'];
-  else if (k === 'snow' || k === 'sleet') [a, b, acc] = ['#3e5f99', '#8a9fd0', '#e8f2ff'];
-  else if (k === 'rain' || k === 'heavy' || k === 'drizzle') [a, b, acc] = ['#1d3a6b', '#3a63a8', '#7fd0ff'];
-  else if (k === 'fog') [a, b, acc] = ['#56667c', '#2f3b4e', '#d8e2ee'];
-  else if (k === 'cloudy') [a, b, acc] = ['#3f6290', '#22365a', '#9ccaff'];
-  else if (temp >= 33) [a, b, acc] = ['#f27a3a', '#c8325c', '#ffe066'];
-  else if (temp >= 24) [a, b, acc] = ['#1f86ec', '#f08a3c', '#ffd23f'];
-  else [a, b, acc] = ['#1872e0', '#22b8cf', '#ffd23f'];
+  let bg, ink;
+  if (!day) [bg, ink] = (k === 'clear' || k === 'few') ? ['#1e1b4b', '#ffffff'] : ['#22306b', '#ffffff'];
+  else if (k === 'thunder') [bg, ink] = ['#ddd0f5', '#2e1f6b'];
+  else if (k === 'snow' || k === 'sleet') [bg, ink] = ['#e3ecff', '#1b2a5e'];
+  else if (k === 'rain' || k === 'heavy' || k === 'drizzle') [bg, ink] = ['#c9d6ff', '#1b2a5e'];
+  else if (k === 'fog') [bg, ink] = ['#e1e5ea', '#2f3b4e'];
+  else if (k === 'cloudy') [bg, ink] = ['#d5ddea', '#1b2a5e'];
+  else if (temp >= 33) [bg, ink] = ['#ffd0b5', '#6b2a10'];
+  else if (temp >= 24) [bg, ink] = ['#ffe3a3', '#5a3600'];
+  else [bg, ink] = ['#cfe6ff', '#1b2a5e'];
   const r = document.documentElement.style;
-  r.setProperty('--bg1', a); r.setProperty('--bg2', b); r.setProperty('--accent', acc);
-  document.querySelector('meta[name=theme-color]').setAttribute('content', a);
+  r.setProperty('--hero', bg); r.setProperty('--heroInk', ink);
 }
 
 // ---------- Icons (drawn for this app) ----------
@@ -552,7 +552,9 @@ function fitCanvas(cv, w, h) {
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
   return x;
 }
-const FONT = '-apple-system, "SF Pro Text", "SF Arabic", Roboto, "Noto Sans Arabic", sans-serif';
+const FONT = 'Cairo, -apple-system, "SF Pro Text", "SF Arabic", Roboto, "Noto Sans Arabic", sans-serif';
+// Navy ink for charts on the white cards.
+const INK = '#1b2a5e', INK2 = 'rgba(27,42,94,.66)', INKLINE = 'rgba(27,42,94,.16)';
 
 // Rain over the next two hours. Now is at the start of the line: the right in Arabic, the left in English.
 function drawNext(f, now) {
@@ -562,7 +564,7 @@ function drawNext(f, now) {
   const top = 8, bot = h - 22, span = 7200;
   const lvl = mm => Math.min(1, Math.sqrt(mm * 4 / 12));
   const px = t => { const fr = Math.min(span, Math.max(0, t - now)) / span; return RTL ? w - w * fr : w * fr; };
-  x.strokeStyle = 'rgba(255,255,255,.22)'; x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '12px ' + FONT; x.textAlign = RTL ? 'left' : 'right';
+  x.strokeStyle = INKLINE; x.fillStyle = INK2; x.font = '12px ' + FONT; x.textAlign = RTL ? 'left' : 'right';
   [[S.light, 0.5], [S.moderate, 2.5], [S.heavy, 7.6]].forEach(([s, r]) => {
     const y = bot - (bot - top) * lvl(r / 4);
     x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke();
@@ -574,10 +576,10 @@ function drawNext(f, now) {
     pts.forEach(([a, b]) => x.lineTo(a, b));
     x.lineTo(pts[pts.length - 1][0], bot); x.closePath();
     const g = x.createLinearGradient(0, top, 0, bot);
-    g.addColorStop(0, 'rgba(127,208,255,.95)'); g.addColorStop(1, 'rgba(127,208,255,.3)');
+    g.addColorStop(0, 'rgba(61,107,255,.85)'); g.addColorStop(1, 'rgba(61,107,255,.18)');
     x.fillStyle = g; x.fill();
   }
-  x.fillStyle = 'rgba(255,255,255,.7)'; x.textAlign = 'center';
+  x.fillStyle = INK2; x.textAlign = 'center';
   [0, 30, 60, 90, 120].forEach(m => x.fillText(S.minLabel(m), Math.min(w - 16, Math.max(16, px(now + m * 60))), h - 4));
 }
 
@@ -595,25 +597,25 @@ function drawHourly(f, now) {
     const day = fmtTime(hr.t, f.tz, { weekday: 'long' });
     if (lastDay && day !== lastDay) {
       const edge = cx(i) + (RTL ? 1 : -1) * col / 2;
-      x.strokeStyle = 'rgba(255,255,255,.25)'; x.beginPath(); x.moveTo(edge, 0); x.lineTo(edge, h); x.stroke();
-      x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '11px ' + FONT; x.textAlign = RTL ? 'right' : 'left'; x.fillText(day, edge + (RTL ? -3 : 3), 10); x.textAlign = 'center';
+      x.strokeStyle = INKLINE; x.beginPath(); x.moveTo(edge, 0); x.lineTo(edge, h); x.stroke();
+      x.fillStyle = INK2; x.font = '11px ' + FONT; x.textAlign = RTL ? 'right' : 'left'; x.fillText(day, edge + (RTL ? -3 : 3), 10); x.textAlign = 'center';
     }
     lastDay = day;
-    x.fillStyle = i === 0 ? '#fff' : 'rgba(255,255,255,.72)'; x.font = (i === 0 ? '600 ' : '') + '13px ' + FONT;
+    x.fillStyle = i === 0 ? INK : INK2; x.font = (i === 0 ? '600 ' : '') + '13px ' + FONT;
     x.fillText(i === 0 ? S.now : fmtTime(hr.t, f.tz, { hour: 'numeric' }), cx(i), 28);
     drawSymbolAt(x, kind(hr.code), hr.day, cx(i), 54, 30);
   });
   const ty = t => 150 - 60 * (t - lo) / (hi - lo);
-  x.lineWidth = 2.5; x.strokeStyle = 'rgba(255,255,255,.75)'; x.beginPath();
+  x.lineWidth = 2.5; x.strokeStyle = 'rgba(27,42,94,.55)'; x.beginPath();
   hrs.forEach((hr, i) => i ? x.lineTo(cx(i), ty(hr.temp)) : x.moveTo(cx(i), ty(hr.temp))); x.stroke();
   hrs.forEach((hr, i) => {
     const c = C.tempSolid(hr.temp);
     x.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; x.beginPath(); x.arc(cx(i), ty(hr.temp), 4.5, 0, 7); x.fill();
-    x.fillStyle = '#fff'; x.font = '15px ' + FONT; x.fillText(deg(hr.temp), cx(i), ty(hr.temp) - 9);
+    x.fillStyle = INK; x.font = '600 15px ' + FONT; x.fillText(deg(hr.temp), cx(i), ty(hr.temp) - 9);
     if (hr.prob >= 20 || hr.precip >= 0.1) {
-      x.fillStyle = '#7fd0ff'; x.font = '600 12px ' + FONT;
+      x.fillStyle = '#3346a8'; x.font = '600 12px ' + FONT;
       x.fillText(hr.prob + '%', cx(i), 172);
-      if (hr.precip >= 0.1) { x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '11px ' + FONT; x.fillText(hr.precip.toFixed(1) + ' ' + S.mm, cx(i), 186); }
+      if (hr.precip >= 0.1) { x.fillStyle = INK2; x.font = '11px ' + FONT; x.fillText(hr.precip.toFixed(1) + ' ' + S.mm, cx(i), 186); }
     }
   });
   cv.parentElement.scrollLeft = 0;
@@ -711,8 +713,9 @@ function drawSymbolAt(x, k, day, cx, cy, size, tm = -1) {
 }
 
 // ---------- Dialogs: places, menu, history ----------
-function dialog(html, wire) {
+function dialog(html, wire, sheet) {
   const d = $('dlg');
+  d.classList.toggle('sheet', !!sheet);
   $('dlgBody').innerHTML = html;
   wire && wire(d);
   if (!d.open) d.showModal();
@@ -779,15 +782,48 @@ function historyDialog() {
     $('hClear').onclick = () => { if (confirm(S.clearSure)) { checks = []; store.set('checks', checks); historyDialog(); } };
   });
 }
+function aboutDialog() {
+  dialog(`<h3>${esc(S.about)}</h3><p>${esc(S.aboutText)}</p><p class="dim small">${esc(S.aboutNote)}</p>` + (COUNTER ? `<p class="dim small">${esc(S.aboutCount)}</p>` : '') + closeRow(), d2 => { $('closeD').onclick = () => d2.close(); });
+}
+// Settings: grouped white cards on the pale page, each row with a soft coloured tile.
 function menuDialog() {
-  dialog(`<h3>${esc(S.appName)}</h3><div class="list"><button id="mPlaces">${esc(S.places)}</button><button id="mHistory">${esc(S.history)}</button><button id="mRefresh">${esc(S.refreshNow)}</button><button id="mLang">${esc(S.language)}</button><button id="mAbout">${esc(S.about)}</button></div>` + closeRow(), d => {
+  const T = { green: '#d9f1e4', amber: '#ffe9c7', violet: '#e7e0ff', rose: '#ffdede', blue: '#d6e4ff', teal: '#d3f1f4' };
+  const AR = LANG === 'ar', t = (a, e) => AR ? a : e;
+  const ti = (icon, c) => `<span class="ti" style="background:${c}">${ICON[icon]}</span>`;
+  const chev = `<span class="chev" aria-hidden="true">${RTL ? '‹' : '›'}</span>`;
+  const nav = (id, icon, c, label, val) => `<button class="srow" id="${id}">${ti(icon, c)}<span class="lab">${esc(label)}</span>${val ? `<span class="val">${esc(val)}</span>` : ''}${chev}</button>`;
+  const seg = (id, icon, c, label, opts, sel) => `<div class="srow">${ti(icon, c)}<span class="lab">${esc(label)}</span><div class="seg" role="group" aria-label="${esc(label)}" id="${id}">` +
+    opts.map((o, i) => `<button type="button" data-i="${i}" aria-pressed="${i === sel}" dir="ltr">${esc(o)}</button>`).join('') + '</div></div>';
+  const group = (name, rows) => `<section class="sgroup"><h4>${esc(name)}</h4><div class="sbox">${rows.join('')}</div></section>`;
+  const place = ($('placeBtn').textContent || '').replace('▾', '').trim();
+  const html = `<div class="sheetIn"><div class="shead"><button class="pill round" id="closeD" aria-label="${esc(S.close)}">${RTL ? '→' : '←'}</button><h3>${esc(t('الإعدادات', 'Settings'))}</h3></div>` +
+    group(t('الخريطة', 'Map'), [
+      seg('sSpeed', 'wind', T.blue, t('سرعة التشغيل', 'Play speed'), SPEEDS.map(v => v + '×'), SPEEDS.indexOf(speed)),
+      seg('sStyle', 'sun', T.amber, t('شكل الخريطة', 'Map style'), [t('فاتح', 'Light'), t('داكن', 'Dark')], store.get('mapLight', true) ? 0 : 1),
+      nav('sFull', 'expand', T.teal, t('الخريطة بملء الشاشة', 'Full-screen map'), ''),
+    ]) +
+    group(t('المظهر', 'Look'), [seg('sLang', 'ok', T.violet, t('اللغة', 'Language'), ['العربية', 'English'], AR ? 0 : 1)]) +
+    group(t('الأماكن والسجلّ', 'Places and history'), [
+      nav('mPlaces', 'pin', T.rose, S.places, place),
+      nav('mHistory', 'ok', T.green, S.history, ''),
+      nav('mRefresh', 'rain', T.teal, S.refreshNow, ''),
+    ]) +
+    group(t('المزيد', 'More'), [nav('mAbout', 'ok', T.violet, t('حول سحاب والمصادر', 'About Sahab and sources'), '')]) + '</div>';
+  dialog(html, d => {
     $('closeD').onclick = () => d.close();
+    const pick = (id, fn) => $(id).querySelectorAll('button').forEach(b => b.onclick = () => {
+      $(id).querySelectorAll('button').forEach(o => o.setAttribute('aria-pressed', o === b));
+      fn(+b.dataset.i);
+    });
+    pick('sSpeed', i => { speed = SPEEDS[i]; store.set('speed', speed); $('speedBtn').textContent = speedText(); });
+    pick('sStyle', i => { store.set('mapLight', i === 0); applyTheme(); });
+    pick('sLang', i => { const want = i ? 'en' : 'ar'; if (want !== LANG) { store.set('lang', want); store.set('gps', null); location.reload(); } });
+    $('sFull').onclick = () => { d.close(); setFull(true); };
     $('mPlaces').onclick = placesDialog;
     $('mHistory').onclick = historyDialog;
     $('mRefresh').onclick = () => { d.close(); refresh(); };
-    $('mLang').onclick = () => { store.set('lang', LANG === 'ar' ? 'en' : 'ar'); store.set('gps', null); location.reload(); };
-    $('mAbout').onclick = () => dialog(`<h3>${esc(S.about)}</h3><p>${esc(S.aboutText)}</p><p class="dim small">${esc(S.aboutNote)}</p>` + (COUNTER ? `<p class="dim small">${esc(S.aboutCount)}</p>` : '') + closeRow(), d2 => { $('closeD').onclick = () => d2.close(); });
-  });
+    $('mAbout').onclick = aboutDialog;
+  }, true);
 }
 
 // ---------- Map ----------

@@ -119,6 +119,9 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         "https://tile.openstreetmap.org/$z/$x/$y.png"
     }
 
+    /** Called from Settings after the light or dark map is chosen. */
+    fun themeChanged() { applyTheme(); if (modes[mode].kind == 1) loadSat() }
+
     private fun applyTheme() {
         val light = prefs.mapLight
         MapColors.light = light
@@ -190,7 +193,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
 
     private fun pill(s: String): Button {
         val bt = Button(context)
-        bt.text = s; bt.isAllCaps = false; bt.setTextColor(Palette.TEXT); bt.textSize = 14f
+        bt.text = s; bt.isAllCaps = false; bt.setTextColor(Palette.ON_DARK); bt.textSize = 14f
         bt.background = round(0xDD1B2538.toInt(), dp(20f))
         bt.minWidth = 0; bt.minHeight = 0; bt.minimumWidth = 0; bt.minimumHeight = 0
         bt.setPadding(dp(14f).toInt(), dp(8f).toInt(), dp(14f).toInt(), dp(8f).toInt())
@@ -500,7 +503,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
                 if (L.en) c.drawRect(i * cw, barTop, (i + 1) * cw + 0.5f, barBot, p)
                 else c.drawRect(w - (i + 1) * cw, barTop, w - i * cw + 0.5f, barBot, p)
             }
-            p.textSize = dp(11f); p.color = Palette.DIM; p.textAlign = Paint.Align.CENTER
+            p.textSize = dp(11f); p.color = Palette.ON_DARK_DIM; p.textAlign = Paint.Align.CENTER
             for ((v, s) in lg.ticks) {
                 val f = w * (v - lg.from) / (lg.to - lg.from)
                 val x = (if (L.en) f else w - f).coerceIn(dp(24f), w - dp(24f))
@@ -524,7 +527,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
             val l = bar.paddingLeft.toFloat(); val r = width - bar.paddingRight.toFloat()
             val rtl = bar.layoutDirection == View.LAYOUT_DIRECTION_RTL
             fun px(t: Long): Float { val f = (t - t0).toFloat() / (t1 - t0); return if (rtl) r - (r - l) * f else l + (r - l) * f }
-            p.color = Palette.DIM; p.strokeWidth = dp(1f); p.textSize = dp(11f); p.textAlign = Paint.Align.CENTER
+            p.color = Palette.ON_DARK_DIM; p.strokeWidth = dp(1f); p.textSize = dp(11f); p.textAlign = Paint.Align.CENTER
             if (days) {
                 val cal = java.util.Calendar.getInstance(zone)
                 val fmt = java.text.SimpleDateFormat("EEE", AR)
@@ -580,7 +583,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         seg.background = round(0xDD1B2538.toInt(), dp(20f))
         modes.forEachIndexed { i, m ->
             val t = TextView(context)
-            t.text = m.name; t.textSize = 14f; t.setTextColor(Palette.TEXT)
+            t.text = m.name; t.textSize = 14f; t.setTextColor(Palette.ON_DARK)
             t.setPadding(dp(12f).toInt(), dp(8f).toInt(), dp(12f).toInt(), dp(8f).toInt())
             t.setOnClickListener { setMode(i) }
             tabs.add(t); seg.addView(t)
@@ -591,7 +594,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         top.addView(scroll, scLp)
         topBox.addView(top)
         info = TextView(context)
-        info.setTextColor(Palette.TEXT); info.textSize = 14f
+        info.setTextColor(Palette.ON_DARK); info.textSize = 14f
         info.background = round(0xEE111A2B.toInt(), dp(14f))
         info.setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
         info.visibility = View.GONE
@@ -643,7 +646,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         spLp.marginStart = dp(8f).toInt()
         row.addView(speedBt, spLp)
         timeText = TextView(context)
-        timeText.setTextColor(Palette.TEXT); timeText.textSize = 16f
+        timeText.setTextColor(Palette.ON_DARK); timeText.textSize = 16f
         timeText.gravity = Gravity.CENTER
         row.addView(timeText, LinearLayout.LayoutParams(0, -2, 1f))
         val nowBt = pill(L.t("الآن", "Now"))
@@ -670,7 +673,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         legend = LegendView(context)
         bottom.addView(legend, LinearLayout.LayoutParams(-1, dp(34f).toInt()))
         note = TextView(context)
-        note.setTextColor(Palette.DIM); note.textSize = 11f
+        note.setTextColor(Palette.ON_DARK_DIM); note.textSize = 11f
         bottom.addView(note)
         val botLp = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
         botLp.setMargins(dp(10f).toInt(), 0, dp(10f).toInt(), dp(12f).toInt())
