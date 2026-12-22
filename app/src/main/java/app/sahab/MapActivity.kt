@@ -74,8 +74,8 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
 
     class Legend(val color: (Float) -> Int, val from: Float, val to: Float, val ticks: List<Pair<Float, String>>)
 
-    private val deg: (Float) -> String = { "${it.roundToInt()}°" }
-    private val tempLegend = Legend(MapColors::temp, -10f, 45f, listOf(-10f to "-10°", 0f to "0°", 10f to "10°", 20f to "20°", 30f to "30°", 40f to "40°"))
+    private val deg: (Float) -> String = { Fmt.temp(it.toDouble()) }
+    private val tempLegend = Legend(MapColors::temp, -10f, 45f, listOf(-10f, 0f, 10f, 20f, 30f, 40f).map { it to Fmt.temp(it.toDouble()) })
     private val cloudStyle get() = GridStyle("cloud", MapColors::cloud)
 
     private val modes: List<Mode> by lazy {

@@ -20,7 +20,9 @@ const AMMAN = { key: 'amman', name: S.amman, lat: 31.9539, lon: 35.9106 };
 const pname = p => (p.key === 'amman' || p.name === 'عمّان' || p.name === 'Amman') ? S.amman : p.name;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const r0 = v => Math.round(v);
-const deg = v => (v == null || isNaN(v)) ? '—' : r0(v) + '°';
+// Fahrenheit when chosen in Settings; the forecast itself is always in Celsius.
+const FAHR = store.get('fahr', false) === true;
+const deg = v => (v == null || isNaN(v)) ? '—' : r0(FAHR ? v * 9 / 5 + 32 : v) + '°';
 const SEP = RTL ? '، ' : ', ';
 
 // ---------- Weather words ----------
@@ -212,7 +214,7 @@ function logCheck(p0, p, f) {
 const whenLocal = t => new Intl.DateTimeFormat(LOC, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(t));
 function checkLine(e) {
   const how = e.gps ? S.gpsWord + (e.acc ? ' ±' + e.acc + ' m' : '') : S.savedPlace;
-  return whenLocal(e.t) + ' · ' + e.name + ' · ' + coords(e.lat, e.lon) + ' (' + how + ') · ' + e.device + ' · ' + e.temp + '° ' + (WMO[e.code] || '');
+  return whenLocal(e.t) + ' · ' + e.name + ' · ' + coords(e.lat, e.lon) + ' (' + how + ') · ' + e.device + ' · ' + deg(e.temp) + ' ' + (WMO[e.code] || '');
 }
 
 // ---------- Home screen ----------
@@ -764,7 +766,7 @@ function searchDialog() {
 }
 function historyDialog() {
   const list = checks.length ? checks.map((e, i) =>
-    `<button data-i="${i}"><b>${esc(e.name)}</b> · ${e.temp}° ${esc(WMO[e.code] || '')}<br><span class="dim small">${esc(whenLocal(e.t))} · ${esc(e.device)}<br>${coords(e.lat, e.lon)} · ${esc(e.gps ? S.gpsWord + (e.acc ? ' ±' + e.acc + ' m' : '') : S.savedPlace)}</span></button>`).join('')
+    `<button data-i="${i}"><b>${esc(e.name)}</b> · ${deg(e.temp)} ${esc(WMO[e.code] || '')}<br><span class="dim small">${esc(whenLocal(e.t))} · ${esc(e.device)}<br>${coords(e.lat, e.lon)} · ${esc(e.gps ? S.gpsWord + (e.acc ? ' ±' + e.acc + ' m' : '') : S.savedPlace)}</span></button>`).join('')
     : `<p class="dim">${esc(S.historyEmpty)}</p>`;
   dialog(`<h3>${esc(S.history)}</h3><p class="dim small">${esc(S.historyNote)}</p><div class="list scroll">${list}</div>` +
     closeRow(S.close, checks.length ? `<button class="pill" id="hShare">${esc(S.share)}</button><button class="pill" id="hClear">${esc(S.clear)}</button>` : ''), d => {
@@ -797,6 +799,7 @@ function menuDialog() {
   const group = (name, rows) => `<section class="sgroup"><h4>${esc(name)}</h4><div class="sbox">${rows.join('')}</div></section>`;
   const place = ($('placeBtn').textContent || '').replace('▾', '').trim();
   const html = `<div class="sheetIn"><div class="shead"><button class="pill round" id="closeD" aria-label="${esc(S.close)}">${RTL ? '→' : '←'}</button><h3>${esc(t('الإعدادات', 'Settings'))}</h3></div>` +
+    group(t('الوحدات', 'Units'), [seg('sUnit', 'heat', T.rose, t('الحرارة', 'Temperature'), ['°C', '°F'], FAHR ? 1 : 0)]) +
     group(t('الخريطة', 'Map'), [
       seg('sSpeed', 'wind', T.blue, t('سرعة التشغيل', 'Play speed'), SPEEDS.map(v => v + '×'), SPEEDS.indexOf(speed)),
       seg('sStyle', 'sun', T.amber, t('شكل الخريطة', 'Map style'), [t('فاتح', 'Light'), t('داكن', 'Dark')], store.get('mapLight', true) ? 0 : 1),
@@ -815,6 +818,7 @@ function menuDialog() {
       $(id).querySelectorAll('button').forEach(o => o.setAttribute('aria-pressed', o === b));
       fn(+b.dataset.i);
     });
+    pick('sUnit', i => { if (FAHR !== (i === 1)) { store.set('fahr', i === 1); location.reload(); } });
     pick('sSpeed', i => { speed = SPEEDS[i]; store.set('speed', speed); $('speedBtn').textContent = speedText(); });
     pick('sStyle', i => { store.set('mapLight', i === 0); applyTheme(); });
     pick('sLang', i => { const want = i ? 'en' : 'ar'; if (want !== LANG) { store.set('lang', want); store.set('gps', null); location.reload(); } });
@@ -834,8 +838,8 @@ const SPEEDS = [1.25, 2, 4];
 let speed = SPEEDS.includes(store.get('speed', 1.25)) ? store.get('speed', 1.25) : 1.25;
 const speedText = () => speed + '×';
 let radar = [], radarAt = 0, sat = [], satAt = 0, grid = null, gridBusy = false, lastGridTry = 0, pin = null, pinMarker = null, placeMarker = null, checkMarker = null;
-const tf = v => r0(v) + '°';
-const TEMP_LEGEND = { fn: C.temp, from: -10, to: 45, ticks: [[-10, '-10°'], [0, '0°'], [10, '10°'], [20, '20°'], [30, '30°'], [40, '40°']] };
+const tf = v => deg(v);
+const TEMP_LEGEND = { fn: C.temp, from: -10, to: 45, ticks: [-10, 0, 10, 20, 30, 40].map(v => [v, deg(v)]) };
 const RAIN_LEGEND = { fn: C.rain, from: 0.1, to: 34, ticks: [[0.6, S.light], [4, S.moderate], [16, S.heavy], [31, S.extreme]] };
 const MODES = [
   { id: 'radar', kind: 'radar', legend: RAIN_LEGEND },

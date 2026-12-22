@@ -362,7 +362,7 @@ class MainActivity : Activity() {
         val c = f.current
         val age = (System.currentTimeMillis() - f.fetched) / 1000
         updated.text = L.t("حُدّث ", "Updated ") + Fmt.ago(age) + L.t(" • اضغط للتحديث", " • tap to refresh")
-        val shownTemp = tempText.text.toString().replace("°", "").trim().toDoubleOrNull() ?: if (firstBind) 0.0 else c.temp
+        val shownTemp = tempText.text.toString().replace("°", "").trim().toDoubleOrNull()?.let { Fmt.fromShown(it) } ?: if (firstBind) 0.0 else c.temp
         Motion.countTo(tempText, shownTemp, c.temp)
         condText.text = Wmo.text(c.code)
         val d0 = f.days.firstOrNull()
@@ -842,6 +842,11 @@ class MainActivity : Activity() {
         val tl = Palette.TILES.map { it.first }
         val green = tl[0]; val amber = tl[1]; val violet = tl[2]; val rose = tl[3]; val blue = tl[4]; val teal = tl[5]
 
+        group(L.t("الوحدات", "Units"), listOf(
+            seg("heat", rose, L.t("الحرارة", "Temperature"), listOf("°C", "°F"), if (prefs.fahr) 1 else 0) {
+                if (prefs.fahr != (it == 1)) { prefs.fahr = it == 1; fc?.let { f -> bind(f) }; Widgets.update(this, null) }
+            },
+        ))
         group(L.t("الخريطة", "Map"), listOf(
             seg("wind", blue, L.t("سرعة التشغيل", "Play speed"), MapPanel.SPEEDS.map { (if (it % 1f == 0f) it.toInt().toString() else it.toString()) + "×" },
                 MapPanel.SPEEDS.indexOf(prefs.speed).coerceAtLeast(0)) { prefs.speed = MapPanel.SPEEDS[it] },
@@ -854,6 +859,13 @@ class MainActivity : Activity() {
                 prefs.alerts = it
                 Toast.makeText(this, if (it) L.t("سأنبّهك حين يقترب المطر من المكان المختار.", "I'll alert you when rain is near the chosen place.")
                     else L.t("أوقفت تنبيه المطر.", "Rain alerts are off."), Toast.LENGTH_SHORT).show()
+            },
+            seg("sun", amber, L.t("ملخص الصباح", "Morning summary"), listOf(L.t("إيقاف", "Off"), "6:00", "7:00", "8:00"),
+                listOf(0, 6, 7, 8).indexOf(prefs.morningHour).coerceAtLeast(0)) {
+                prefs.morningHour = listOf(0, 6, 7, 8)[it]
+                if (prefs.morningHour > 0 && Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
             },
         ))
         group(L.t("المظهر", "Look"), listOf(

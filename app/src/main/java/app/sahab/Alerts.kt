@@ -76,6 +76,7 @@ object Alerts {
         val place = prefs.place()
         val f = Weather.fetch(ctx, place)
         Widgets.update(ctx, f)
+        morning(ctx, prefs, place, f)
         if (!prefs.alerts) return
         val now = System.currentTimeMillis() / 1000
         val ahead = f.quartersAhead(now).take(5)
@@ -90,23 +91,43 @@ object Alerts {
         prefs.lastAlert = System.currentTimeMillis()
     }
 
-    private fun notify(ctx: Context, title: String, body: String) {
+    /** Once a day, at the first check after the chosen hour and before 11: the day ahead in two lines. */
+    private fun morning(ctx: Context, prefs: Prefs, place: Place, f: Forecast) {
+        val hour = prefs.morningHour
+        if (hour <= 0) return
+        val cal = java.util.Calendar.getInstance(f.tz)
+        val h = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val day = cal.get(java.util.Calendar.YEAR) * 10000 + (cal.get(java.util.Calendar.MONTH) + 1) * 100 + cal.get(java.util.Calendar.DAY_OF_MONTH)
+        if (h < hour || h >= 11 || prefs.lastMorning == day) return
+        val now = System.currentTimeMillis() / 1000
+        val next = f.hoursAhead(now).take(12)
+        val prob = next.maxOfOrNull { it.prob } ?: 0
+        val wet = prob >= 40 || next.sumOf { it.precip } >= 1
+        val body = Summary.today(f) + L.t(". ", ". ") +
+            (if (wet) L.t("خذ المظلة اليوم.", "Take an umbrella today.") else Summary.nextHours(f.current, f.quarters, now).first)
+        notify(ctx, L.t("صباح الخير، طقس اليوم في ${place.name}", "Good morning: today in ${place.name}"), body, 8, "morning",
+            L.t("ملخص الصباح", "Morning summary"))
+        prefs.lastMorning = day
+    }
+
+    private fun notify(ctx: Context, title: String, body: String, id: Int = 7, channel: String = CHANNEL, channelName: String = L.t("تنبيه المطر", "Rain alerts")) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, L.t("تنبيه المطر", "Rain alerts"), NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(channel, channelName, NotificationManager.IMPORTANCE_DEFAULT))
         val pi = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = Notification.Builder(ctx, CHANNEL)
+        val n = Notification.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
             .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
-        nm.notify(7, n)
+        nm.notify(id, n)
     }
 }
 

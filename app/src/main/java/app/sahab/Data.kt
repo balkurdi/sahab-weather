@@ -230,7 +230,7 @@ class Place(val name: String, val lat: Double, val lon: Double, val gps: Boolean
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("sahab", Context.MODE_PRIVATE)
 
-    init { L.init(sp) }
+    init { L.init(sp); Fmt.fahr = sp.getBoolean("fahr", false) }
 
     var lang: String
         get() = if (L.en) "en" else "ar"
@@ -320,6 +320,21 @@ class Prefs(ctx: Context) {
     var cartoKey: String
         get() = sp.getString("cartoKey", "")!!
         set(v) = sp.edit().putString("cartoKey", v.trim()).apply()
+
+    /** Temperatures in Fahrenheit instead of Celsius. */
+    var fahr: Boolean
+        get() = sp.getBoolean("fahr", false)
+        set(v) { sp.edit().putBoolean("fahr", v).apply(); Fmt.fahr = v }
+
+    /** A morning summary of the day, as a notification, at about this hour (0 = off). */
+    var morningHour: Int
+        get() = sp.getInt("morningHour", 7)
+        set(v) = sp.edit().putInt("morningHour", v).apply()
+
+    /** The day (yyyymmdd) the last morning summary went out. */
+    var lastMorning: Int
+        get() = sp.getInt("lastMorning", 0)
+        set(v) = sp.edit().putInt("lastMorning", v).apply()
 
     var askedPerms: Boolean
         get() = sp.getBoolean("askedPerms", false)

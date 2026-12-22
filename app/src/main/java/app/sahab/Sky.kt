@@ -77,7 +77,11 @@ object Wmo {
 }
 
 object Fmt {
-    fun temp(v: Double) = if (v.isNaN()) "—" else "${v.roundToInt()}°"
+    /** Fahrenheit when chosen in Settings; the forecast itself is always in Celsius. */
+    @Volatile var fahr = false
+    fun shown(c: Double) = if (fahr) c * 9 / 5 + 32 else c
+    fun fromShown(v: Double) = if (fahr) (v - 32) * 5 / 9 else v
+    fun temp(v: Double) = if (v.isNaN()) "—" else "${shown(v).roundToInt()}°"
     fun num(v: Double) = if (v.isNaN()) "—" else v.roundToInt().toString()
 
     fun time(t: Long, tz: TimeZone, pattern: String): String {
