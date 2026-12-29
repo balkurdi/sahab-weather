@@ -1,9 +1,13 @@
 name: Publish web app
 
+# Deploys the iPhone page, with the wide forecast map built from ECMWF open data.
+# The map is rebuilt every three hours; a push keeps the map data already online.
 on:
   push:
     branches: [main]
-    paths: ['web/**', '.github/workflows/pages.yml']
+    paths: ['web/**', 'tools/build_map.py', 'tools/keep_live_data.sh', '.github/workflows/pages.yml']
+  schedule:
+    - cron: '35 */3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -13,16 +17,30 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 50
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: github.event_name != 'push' || contains(github.event.head_commit.message, '[map]')
+        with: { python-version: '3.12' }
+      - name: Build the wide map
+        if: github.event_name != 'push' || contains(github.event.head_commit.message, '[map]')
+        continue-on-error: true
+        timeout-minutes: 35
+        run: |
+          pip install -q ecmwf-opendata eccodes numpy pillow
+          python tools/build_map.py 0p25 0p1
+      - name: Keep the map data already online where none was built
+        run: tools/keep_live_data.sh
+      - run: du -sh web/data/* || true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
