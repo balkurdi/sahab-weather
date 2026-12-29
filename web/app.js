@@ -459,9 +459,14 @@ function renderSun(f, now, reveal) {
 // A light buzz each time the time slider passes a whole hour, where the phone allows it.
 // iPhone browsers don't offer this, so there it does nothing.
 let lastBuzz = -1;
+// iPhone browsers can't vibrate, so the time also gives a small visible pop on each new hour.
 function buzzOnHour(v) {
   const whole = Math.floor(v);
-  if (whole !== lastBuzz) { lastBuzz = whole; try { navigator.vibrate && navigator.vibrate(8); } catch (e) { } }
+  if (whole !== lastBuzz) {
+    lastBuzz = whole;
+    try { navigator.vibrate && navigator.vibrate(8); } catch (e) { }
+    if (MOVE) for (const el of [$('mtime'), $('seek')]) { el.classList.remove('tick'); void el.offsetWidth; el.classList.add('tick'); }
+  }
 }
 
 // ---------- Colours of the page, from the sky ----------
@@ -1411,5 +1416,16 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && fc
 initMap();
 countVisit();
 if (location.hash === '#map') { history.replaceState(null, '', location.pathname); setFull(true); }
+// Open at once with the last saved forecast, then bring it up to date.
+try {
+  const p = place(), saved = store.get('fc:' + f4(p.lat) + f4(p.lon), null), p0 = places[Math.min(sel, places.length - 1)];
+  if (saved && saved.hours) {
+    fc = saved;
+    $('placeBtn').textContent = p0.gps ? (gpsPlace ? '📍 ' + gpsPlace.name : S.noLocation) : pname(p);
+    render();
+  }
+} catch (e) { fc = null; }
 refresh();
+// Keep the page's own files on the phone, so it opens without internet.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 }

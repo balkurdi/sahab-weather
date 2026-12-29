@@ -148,3 +148,8 @@ dialog.sheet{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:
 #home>section:nth-of-type(7){animation-delay:.42s}#home>section:nth-of-type(8){animation-delay:.48s}#home>section:nth-of-type(n+9){animation-delay:.54s}
 .pill,button{transition:transform .15s ease}.pill:active,button:active{transform:scale(.94)}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto;animation:none!important;transition:none!important}#skyLayer{display:none}}
+/* A small pop of the time and the slider on each new hour, in place of the vibration iPhone browsers don't allow. */
+@keyframes tick{0%{transform:scale(1.14)}100%{transform:none}}
+#mtime.tick{animation:tick .22s ease-out}
+#seek.tick::-webkit-slider-thumb{animation:tick .22s ease-out}
+[dir=rtl] #seek.tick{animation:none}
