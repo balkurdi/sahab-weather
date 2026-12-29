@@ -307,7 +307,7 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putInt("mapLayer2", v).apply()
 
     /** Light map under the weather (the default), or dark. */
-    /** Map play speed: 1.25, 2 or 4. */
+    /** Map play speed: 1, 1.25, 2 or 3. */
     var speed: Float
         get() = sp.getFloat("speed", 1.25f).let { if (it in MapPanel.SPEEDS) it else 1.25f }
         set(v) = sp.edit().putFloat("speed", v).apply()

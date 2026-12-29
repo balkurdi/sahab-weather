@@ -686,8 +686,8 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
     companion object {
         /** Slider steps per hour or per picture. */
         const val STEPS = 20
-        /** Play speeds: 1.25×, 2× and 4×. */
-        val SPEEDS = listOf(1.25f, 2f, 4f)
+        /** Play speeds: 1×, 1.25×, 2× and 3×. */
+        val SPEEDS = listOf(1f, 1.25f, 2f, 3f)
 
 
         // Shared by the small and the full map, so each picture loop and forecast is downloaded once.

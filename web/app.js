@@ -833,8 +833,8 @@ function menuDialog() {
 // ---------- Map ----------
 const STEPS = 20;
 let map = null, mode = store.get('mapMode', 2), playing = true, pos = 0, hold = 0, full = false;
-// Play speed: 1.25×, 2× or 4×, kept between visits.
-const SPEEDS = [1.25, 2, 4];
+// Play speed: 1×, 1.25×, 2× or 3×, kept between visits.
+const SPEEDS = [1, 1.25, 2, 3];
 let speed = SPEEDS.includes(store.get('speed', 1.25)) ? store.get('speed', 1.25) : 1.25;
 const speedText = () => speed + '×';
 let radar = [], radarAt = 0, sat = [], satAt = 0, grid = null, gridBusy = false, lastGridTry = 0, pin = null, pinMarker = null, placeMarker = null, checkMarker = null;
