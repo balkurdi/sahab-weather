@@ -807,6 +807,7 @@ function menuDialog() {
     group(t('الوحدات', 'Units'), [seg('sUnit', 'heat', T.rose, t('الحرارة', 'Temperature'), ['°C', '°F'], FAHR ? 1 : 0)]) +
     group(t('الخريطة', 'Map'), [
       seg('sSpeed', 'wind', T.blue, t('سرعة التشغيل', 'Play speed'), SPEEDS.map(v => v + '×'), SPEEDS.indexOf(speed)),
+      seg('sRes', 'expand', T.violet, t('دقة الخريطة الواسعة', 'Wide map detail'), [S.km9, S.km25], RES === '0p1' ? 0 : 1),
       seg('sStyle', 'sun', T.amber, t('شكل الخريطة', 'Map style'), [t('فاتح', 'Light'), t('داكن', 'Dark')], store.get('mapLight', true) ? 0 : 1),
       nav('sFull', 'expand', T.teal, t('الخريطة بملء الشاشة', 'Full-screen map'), ''),
     ]) +
@@ -825,6 +826,7 @@ function menuDialog() {
     });
     pick('sUnit', i => { if (FAHR !== (i === 1)) { store.set('fahr', i === 1); location.reload(); } });
     pick('sSpeed', i => { speed = SPEEDS[i]; store.set('speed', speed); $('speedBtn').textContent = speedText(); });
+    pick('sRes', i => setRes(i ? '0p25' : '0p1'));
     pick('sStyle', i => { store.set('mapLight', i === 0); applyTheme(); });
     pick('sLang', i => { const want = i ? 'en' : 'ar'; if (want !== LANG) { store.set('lang', want); store.set('gps', null); location.reload(); } });
     $('sFull').onclick = () => { d.close(); setFull(true); };
@@ -909,9 +911,73 @@ async function fetchGrid(lon0, lat0, lon1, lat1, nx, ny) {
   }
   return { nx, ny, lons, lats, ys, times, F, la, lo, model, fetched: Date.now() };
 }
+// ---------- The wide map: Egypt to Iraq, Turkey to Saudi Arabia, built every three hours from ECMWF open data ----------
+const REGION = { lon0: 24, lon1: 50, lat0: 14, lat1: 42 };
+const REGION_KEYS = new Set(['precip', 'cloud', 'temp', 'feel', 'wind', 'dew', 'pres']);
+let RES = store.get('res', '0p1') === '0p25' ? '0p25' : '0p1';
+const resText = () => RES === '0p1' ? S.km9 : S.km25;
+let reg = null, regBusy = null, dyn = null;
+const inRegion = (lon, lat) => lon >= REGION.lon0 && lon <= REGION.lon1 && lat >= REGION.lat0 && lat <= REGION.lat1;
+function regionView() {
+  const md = MODES[mode];
+  if (md.kind !== 'grid' || !REGION_KEYS.has(md.key)) return false;
+  const v = visible(), c = map.getCenter();
+  return inRegion(c.lng, c.lat) && v[2] - v[0] < 70;
+}
+async function loadRegion() {
+  if (reg && reg.res === RES && Date.now() - reg.checked < 20 * 60000) return reg;
+  if (regBusy) return regBusy;
+  regBusy = (async () => {
+    const meta = await getJSON('data/' + RES + '/meta.json?' + Math.floor(Date.now() / 600000), 30000);
+    if (reg && reg.res === RES && reg.meta.run === meta.run && reg.meta.built === meta.built) { reg.checked = Date.now(); return reg; }
+    const nx = meta.nx, ny = meta.ny, y0 = mercY(meta.lat0), y1 = mercY(meta.lat1);
+    const lons = [...Array(nx)].map((_, i) => meta.lon0 + (meta.lon1 - meta.lon0) * i / (nx - 1));
+    const ys = [...Array(ny)].map((_, j) => y0 + (y1 - y0) * j / (ny - 1));
+    reg = { region: true, res: RES, meta, nx, ny, lons, ys, lats: ys.map(mercLat), times: meta.times, F: {}, L: {}, model: 'ECMWF', fetched: Date.now(), checked: Date.now(), busy: {} };
+    return reg;
+  })();
+  try { return await regBusy; } finally { regBusy = null; }
+}
+// One grey picture holds every frame of a field; each pixel is one value.
+async function regField(g, key) {
+  if (g.F[key]) return;
+  if (key === 'wind') {
+    await Promise.all([regField(g, 'u'), regField(g, 'v')]);
+    // Speed from the two parts, kept as one byte a point (0.6 km/h steps), like the other fields.
+    const lu = g.L.u, lv = g.L.v, lw = new Float32Array(256); for (let b = 0; b < 256; b++) lw[b] = b * 0.6;
+    g.F.wind = g.F.u.map((u, s) => { const v = g.F.v[s], o = new Uint8Array(u.length); for (let k = 0; k < u.length; k++) o[k] = Math.min(255, Math.round(Math.hypot(lu[u[k]], lv[v[k]]) / 0.6)); return o; });
+    g.L.wind = lw;
+    return;
+  }
+  if (g.busy[key]) return g.busy[key];
+  g.busy[key] = (async () => {
+    const m = g.meta, img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = 'data/' + g.res + '/' + m.files[key] + '?' + encodeURIComponent(m.built);
+    await img.decode();
+    const cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+    const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0);
+    const px = cx.getImageData(0, 0, cv.width, cv.height).data, W = cv.width;
+    const c = m.codes[key], n = g.nx * g.ny;
+    const dec = c.kind === 'precip'
+      ? b => b === 0 ? 0 : b < 128 ? ((b - 1) / 126) ** 2 * c.top : -(((b - 128) / 127) ** 2) * c.top
+      : b => (b - c.add) * c.mul;
+    const lut = new Float32Array(256); for (let b = 0; b < 256; b++) lut[b] = dec(b);
+    // Kept as bytes (one a point) and turned into values only for the moment shown, to save memory.
+    g.F[key] = g.times.map((_, s) => {
+      const r = Math.floor(s / m.cols), col = s % m.cols, o = new Uint8Array(n);
+      for (let j = 0; j < g.ny; j++) { const row = ((r * g.ny + j) * W + col * g.nx) * 4; for (let i = 0; i < g.nx; i++) o[j * g.nx + i] = px[row + i * 4]; }
+      return o;
+    });
+    g.L[key] = lut;
+  })();
+  try { await g.busy[key]; } finally { delete g.busy[key]; }
+}
+const regNeeds = md => [md.key, ...(md.under ? [md.under[0]] : []), ...(md.particles ? ['u', 'v'] : [])];
+
 // Air quality is a separate download, made only when an air layer or a tapped point needs it.
 async function addAir(g) {
-  if (g.F.aqi || g.airBusy) return;
+  if (!g || g.region || g.F.aqi || g.airBusy) return;
   g.airBusy = true;
   try {
     const aq = await fetchPoints('https://air-quality-api.open-meteo.com/v1/air-quality?hourly=us_aqi,dust' + GRID_HOURS.replace('144', '120') + '&timezone=GMT&timeformat=unixtime', g.la, g.lo);
@@ -933,8 +999,9 @@ const needsAir = () => ['aqi', 'dust'].includes(MODES[mode].key);
 function gFrame(g, key, p) {
   const f = g.F[key]; if (!f) return null;
   const a = Math.max(0, Math.min(g.times.length - 1, Math.floor(p))), b = Math.min(a + 1, g.times.length - 1), t = Math.max(0, Math.min(1, p - a));
-  const out = new Float32Array(g.nx * g.ny);
-  for (let k = 0; k < out.length; k++) out[k] = f[a][k] + (f[b][k] - f[a][k]) * t;
+  const out = new Float32Array(g.nx * g.ny), lut = g.L && g.L[key];
+  if (lut) { const fa = f[a], fb = f[b]; for (let k = 0; k < out.length; k++) { const va = lut[fa[k]]; out[k] = va + (lut[fb[k]] - va) * t; } }
+  else for (let k = 0; k < out.length; k++) out[k] = f[a][k] + (f[b][k] - f[a][k]) * t;
   return out;
 }
 function gSample(g, v, fx, fy) {
@@ -986,7 +1053,7 @@ const Field = L.Layer.extend({
   },
   paint(x, key, fn, label) {
     const g = grid, v = gFrame(g, key, pos); if (!v) return;
-    const sc = 10, bw = (g.nx - 1) * sc + 1, bh = (g.ny - 1) * sc + 1;
+    const sc = Math.max(1, Math.round(170 / (g.nx - 1))), bw = (g.nx - 1) * sc + 1, bh = (g.ny - 1) * sc + 1;
     const o = this.off; if (o.width !== bw || o.height !== bh) { o.width = bw; o.height = bh; }
     const ox = o.getContext('2d'), img = ox.createImageData(bw, bh), d = img.data;
     for (let y = 0; y < bh; y++) for (let xx = 0; xx < bw; xx++) {
@@ -1001,10 +1068,11 @@ const Field = L.Layer.extend({
     x.drawImage(o, a.x, a.y, b.x - a.x, b.y - a.y);
     if (!label) return;
     x.font = 'bold 13px sans-serif'; x.textAlign = 'center';
-    const sx = Math.abs(b.x - a.x) / (g.nx - 1) < 48 ? 2 : 1, sy = Math.abs(b.y - a.y) / (g.ny - 1) < 36 ? 2 : 1;
+    const sx = Math.max(1, Math.ceil(48 / (Math.abs(b.x - a.x) / (g.nx - 1)))), sy = Math.max(1, Math.ceil(36 / (Math.abs(b.y - a.y) / (g.ny - 1))));
     for (let j = 1; j < g.ny - 1; j += sy) for (let i = 1; i < g.nx - 1; i += sx) {
       const t = v[j * g.nx + i]; if (isNaN(t)) continue;
       const p = m.latLngToContainerPoint([g.lats[j], g.lons[i]]);
+      if (p.x < -20 || p.y < -20 || p.x > x.canvas.width || p.y > x.canvas.height) continue;
       const s = label(t); if (!s) continue;
       x.fillStyle = 'rgba(0,0,0,.8)'; x.fillText(s, p.x + 1, p.y + 5);
       x.fillStyle = '#fff'; x.fillText(s, p.x, p.y + 4);
@@ -1124,6 +1192,20 @@ function visible() {
   return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
 }
 async function ensureGrid(force, then) {
+  if (regionView()) {
+    if (MODES[mode].kind === 'grid' && !(grid && grid.region && grid.res === RES)) $('mtime').textContent = S.loadingGrid;
+    try {
+      const g = await loadRegion();
+      await Promise.all(regNeeds(MODES[mode]).map(k => regField(g, k)));
+      if (grid !== g) { grid = g; pos = 0; field && field.clearTrail(); }
+      $('resBtn').hidden = false;
+      if (MODES[mode].kind === 'grid') afterGrid();
+      then && then();
+      return;
+    } catch (e) { /* The wide map isn't ready; the forecast for the view below still works. */ }
+  }
+  $('resBtn').hidden = true;
+  if (grid && grid.region) { grid = dyn; pos = 0; field && field.clearTrail(); }
   const v = visible(), span = v[2] - v[0];
   const g = grid;
   const fresh = g && Date.now() - g.fetched < 90 * 60000;
@@ -1140,10 +1222,11 @@ async function ensureGrid(force, then) {
   let res = null;
   try { res = await fetchGrid(lon0, lat0, lon1, lat1, nx, ny); } catch (e) { }
   gridBusy = false;
-  if (res) { grid = res; pos = 0; field && field.clearTrail(); if (needsAir()) addAir(res); }
+  if (res) { dyn = grid = res; pos = 0; field && field.clearTrail(); if (needsAir()) addAir(res); }
   if (MODES[mode].kind === 'grid') { if (!res) $('mtime').textContent = S.gridFailed; else afterGrid(); }
   if (res && then) then();
 }
+const gStep = g => (g && g.times.length > 1) ? g.times[1] - g.times[0] : 3600;
 function nowPos(g) {
   const now = Date.now() / 1000;
   let i = 0; for (let k = 0; k < g.times.length; k++) if (g.times[k] <= now) i = k;
@@ -1154,7 +1237,7 @@ function afterGrid() {
   if (!grid) return;
   $('seek').max = (grid.times.length - 1) * STEPS;
   if (pos === 0) pos = nowPos(grid);
-  $('mnote').textContent = MODES[mode].note + (grid.model ? S.model : '') + S.via + ' © OpenStreetMap contributors';
+  $('mnote').textContent = MODES[mode].note + (grid.region ? S.ecmwf(grid.meta.km) : (grid.model ? S.model : '') + S.via) + ' © OpenStreetMap contributors';
   drawTicks();
   show();
 }
@@ -1194,7 +1277,7 @@ function show() {
   if (md.kind === 'grid') {
     if (!grid) return;
     pos = Math.max(0, Math.min(grid.times.length - 1, pos));
-    const i = Math.floor(pos), t = grid.times[i] + (pos - i) * 3600;
+    const i = Math.floor(pos), t = grid.times[i] + (pos - i) * gStep(grid);
     $('mtime').textContent = fmtTime(Math.floor(t / 600) * 600, null, { weekday: 'long', hour: 'numeric', minute: '2-digit' });
     field && field.redraw();
   } else {
@@ -1211,6 +1294,13 @@ function show() {
   if (pin && !$('info').hidden) pointInfo(pin.lat, pin.lng);
 }
 
+function setRes(r) {
+  if (r === RES) return;
+  RES = r; store.set('res', r); $('resBtn').textContent = resText();
+  if (grid && grid.region) grid = null;
+  reg = null; ensureGrid(true);
+}
+
 function setPlaying(p) { playing = p; $('playBtn').textContent = p ? '❚❚' : '▶'; }
 
 let lastTick = 0;
@@ -1225,7 +1315,8 @@ function tick(ts) {
   if (last <= 0) return;
   if (hold > 0) { if (--hold === 0) { pos = md.kind === 'grid' ? nowPos(grid) : 0; show(); } return; }
   // At 1×, pictures: one every 0.7 s; forecast: one hour every 0.26 s. The speed button multiplies this.
-  pos += (md.kind === 'grid' ? 1 / 8 : 1 / 21) * speed;
+  // A forecast frame three hours long plays three times as long, so time always moves at the same pace.
+  pos += (md.kind === 'grid' ? 1 / 8 * 3600 / gStep(grid) : 1 / 21) * speed;
   if (pos >= last) { pos = last; hold = 45; }
   show();
 }
@@ -1273,6 +1364,11 @@ function pointInfo(lat, lon) {
   const info = $('info'); info.hidden = false;
   const g = grid;
   if (g) addAir(g);
+  if (g && g.region && ['temp', 'feel', 'precip', 'u', 'v', 'cloud', 'dew', 'pres'].some(k => !g.F[k])) {
+    info.textContent = S.pointLoading;
+    Promise.all(['temp', 'feel', 'precip', 'u', 'v', 'cloud', 'dew', 'pres'].map(k => regField(g, k))).then(() => pin && pointInfo(pin.lat, pin.lng)).catch(() => { });
+    return;
+  }
   if (!g || isNaN(gAt(g, 'temp', 0, lat, lon))) {
     info.textContent = S.pointLoading;
     ensureGrid(false, () => pin && pointInfo(pin.lat, pin.lng));
@@ -1280,7 +1376,7 @@ function pointInfo(lat, lon) {
   }
   const p = MODES[mode].kind === 'grid' ? pos : nowPos(g);
   const v = k => gAt(g, k, p, lat, lon);
-  const i = Math.floor(p), t = g.times[i] + (p - i) * 3600;
+  const i = Math.floor(p), t = g.times[i] + (p - i) * gStep(g);
   const pr = v('precip'), u = v('u'), w = v('v');
   const dir = (Math.atan2(-u, -w) * 180 / Math.PI + 360) % 360;
   let s = S.point(fmtTime(t, null, { weekday: 'long', hour: 'numeric', minute: '2-digit' })) + '\n';
@@ -1366,6 +1462,8 @@ function initMap() {
   $('theme').onclick = () => { store.set('mapLight', !store.get('mapLight', true)); applyTheme(); };
   $('playBtn').onclick = () => setPlaying(!playing);
   $('speedBtn').textContent = speedText();
+  $('resBtn').textContent = resText();
+  $('resBtn').onclick = () => setRes(RES === '0p1' ? '0p25' : '0p1');
   $('speedBtn').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('speed', speed); $('speedBtn').textContent = speedText(); if (!playing) setPlaying(true); };
   $('nowBtn').onclick = () => { setPlaying(false); pos = MODES[mode].kind === 'grid' ? (grid ? nowPos(grid) : 0) : Math.max(0, frames().length - 1); show(); };
   $('seek').oninput = () => { setPlaying(false); pos = $('seek').value / STEPS; buzzOnHour(pos); show(); };

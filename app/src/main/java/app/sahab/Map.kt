@@ -240,14 +240,24 @@ fun cloudFilter(light: Boolean): ColorFilter {
 class Grid(
     val nx: Int, val ny: Int, val lons: DoubleArray, val lats: DoubleArray,
     val ys: DoubleArray, val times: LongArray, val fields: MutableMap<String, Array<FloatArray>>,
-    val fetched: Long, val la: List<String>, val lo: List<String>, val model: String,
+    var fetched: Long, val la: List<String>, val lo: List<String>, val model: String,
 ) {
     @Volatile var airBusy = false
     val hasAir get() = fields.containsKey("aqi")
+    /** The wide map from ECMWF open data, built every three hours: "0p1" (9 km) or "0p25" (25 km). */
+    var region = ""
+    var km = 0
+    var built = ""
+    /** Fields of the wide map, one byte a point, with the value of each byte. */
+    val bytes = java.util.concurrent.ConcurrentHashMap<String, Pair<Array<ByteArray>, FloatArray>>()
+    fun has(key: String) = fields.containsKey(key) || bytes.containsKey(key)
+    var meta: JSONObject? = null
+    /** Seconds between frames: one hour, or three for the wide map. */
+    val step get() = if (times.size > 1) times[1] - times[0] else 3600L
 
     /** Air quality is a separate download, made only when an air layer or a tapped point needs it. */
     fun addAir(): Boolean {
-        if (hasAir || airBusy) return false
+        if (region.isNotEmpty() || hasAir || airBusy) return false
         airBusy = true
         try {
             val arr = fetchPoints("https://air-quality-api.open-meteo.com/v1/air-quality?hourly=us_aqi,dust" +
@@ -280,16 +290,36 @@ class Grid(
         lon0 >= lons.first() && lon1 <= lons.last() && lat0 >= lats.last() && lat1 <= lats.first()
 
     fun value(key: String, pos: Float, i: Int, j: Int): Float {
-        val field = fields[key] ?: return Float.NaN
         val a = floor(pos).toInt().coerceIn(0, times.size - 1)
         val b = min(a + 1, times.size - 1)
         val f = (pos - a).coerceIn(0f, 1f)
         val k = j * nx + i
+        bytes[key]?.let { (fr, lut) ->
+            val va = lut[fr[a][k].toInt() and 255]
+            return va + (lut[fr[b][k].toInt() and 255] - va) * f
+        }
+        val field = fields[key] ?: return Float.NaN
         return field[a][k] + (field[b][k] - field[a][k]) * f
     }
 
     /** All values of one field at one moment. */
-    fun frame(key: String, pos: Float) = FloatArray(nx * ny) { k -> value(key, pos, k % nx, k / nx) }
+    fun frame(key: String, pos: Float): FloatArray {
+        val a = floor(pos).toInt().coerceIn(0, times.size - 1)
+        val b = min(a + 1, times.size - 1)
+        val f = (pos - a).coerceIn(0f, 1f)
+        val n = nx * ny
+        val out = FloatArray(n)
+        val bt = bytes[key]
+        if (bt != null) {
+            val (fr, lut) = bt; val fa = fr[a]; val fb = fr[b]
+            for (k in 0 until n) { val va = lut[fa[k].toInt() and 255]; out[k] = va + (lut[fb[k].toInt() and 255] - va) * f }
+            return out
+        }
+        val field = fields[key] ?: return FloatArray(n) { Float.NaN }
+        val fa = field[a]; val fb = field[b]
+        for (k in 0 until n) out[k] = fa[k] + (fb[k] - fa[k]) * f
+        return out
+    }
 
     /** Grid position (fractional column and row) of a point given in map units, or null outside. */
     fun cell(mx: Double, my: Double): FloatArray? {
@@ -346,6 +376,83 @@ class Grid(
                 i = e
             }
             return out
+        }
+
+        // ---------- The wide map: Egypt to Iraq, Turkey to Saudi Arabia ----------
+        private const val DATA = "https://balkurdi.github.io/sahab-weather/data/"
+        val REGION_KEYS = setOf("precip", "cloud", "temp", "feel", "wind", "dew", "pres")
+        fun inRegion(lon: Double, lat: Double) = lon in 24.0..50.0 && lat in 14.0..42.0
+
+        /** The wide map's grid and times, with no fields yet. Its pictures are kept on the phone until the next build. */
+        fun region(ctx: Context, res: String): Grid {
+            val dir = File(ctx.cacheDir, "region/$res").apply { mkdirs() }
+            val text = try {
+                Net.text(DATA + "$res/meta.json?" + System.currentTimeMillis() / 600_000, 30000).also { File(dir, "meta.json").writeText(it) }
+            } catch (e: Exception) {
+                File(dir, "meta.json").takeIf { it.exists() }?.readText() ?: throw e
+            }
+            val m = JSONObject(text)
+            val nx = m.getInt("nx"); val ny = m.getInt("ny")
+            val lon0 = m.getDouble("lon0"); val lon1 = m.getDouble("lon1")
+            val y0 = Merc.y(m.getDouble("lat0")); val y1 = Merc.y(m.getDouble("lat1"))
+            val lons = DoubleArray(nx) { lon0 + (lon1 - lon0) * it / (nx - 1) }
+            val ys = DoubleArray(ny) { y0 + (y1 - y0) * it / (ny - 1) }
+            val lats = DoubleArray(ny) { Merc.lat(ys[it]) }
+            val ta = m.getJSONArray("times")
+            val times = LongArray(ta.length()) { ta.getLong(it) }
+            val g = Grid(nx, ny, lons, lats, ys, times, HashMap(), System.currentTimeMillis(), emptyList(), emptyList(), "ECMWF")
+            g.region = res; g.km = m.optInt("km"); g.built = m.optString("built")
+            g.meta = m
+            return g
+        }
+
+        /** Downloads one field's picture (or takes the saved one) and keeps each frame as bytes. */
+        fun regionField(ctx: Context, g: Grid, key: String) {
+            if (g.bytes.containsKey(key)) return
+            if (key == "wind") {
+                regionField(ctx, g, "u"); regionField(ctx, g, "v")
+                val (u, lu) = g.bytes["u"]!!; val (v, lv) = g.bytes["v"]!!
+                val lw = FloatArray(256) { it * 0.6f }
+                val fr = Array(g.times.size) { s ->
+                    ByteArray(g.nx * g.ny) { k ->
+                        val sp = kotlin.math.hypot(lu[u[s][k].toInt() and 255], lv[v[s][k].toInt() and 255])
+                        (sp / 0.6f).roundToInt().coerceIn(0, 255).toByte()
+                    }
+                }
+                g.bytes["wind"] = fr to lw
+                return
+            }
+            val m = g.meta ?: return
+            val name = m.getJSONObject("files").getString(key)
+            val file = File(ctx.cacheDir, "region/${g.region}/" + g.built.replace(":", "") + "-" + name)
+            val data = if (file.exists()) file.readBytes() else Net.get(DATA + "${g.region}/$name?" + g.built, 60000).also {
+                file.parentFile?.listFiles()?.filter { f -> f.name.endsWith("-$name") }?.forEach { f -> f.delete() }
+                file.writeBytes(it)
+            }
+            val o = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inPremultiplied = false; inScaled = false }
+            val bmp = BitmapFactory.decodeByteArray(data, 0, data.size, o) ?: throw java.io.IOException("bad picture")
+            val c = m.getJSONObject("codes").getJSONObject(key)
+            val lut = FloatArray(256)
+            if (c.optString("kind") == "precip") {
+                val top = c.getDouble("top").toFloat()
+                for (b in 0 until 256) lut[b] = when { b == 0 -> 0f; b < 128 -> ((b - 1) / 126f).let { it * it } * top; else -> -((b - 128) / 127f).let { it * it } * top }
+            } else {
+                val add = c.getDouble("add").toFloat(); val mul = c.getDouble("mul").toFloat()
+                for (b in 0 until 256) lut[b] = (b - add) * mul
+            }
+            val cols = m.getInt("cols")
+            val row = IntArray(g.nx)
+            val fr = Array(g.times.size) { s ->
+                val r = s / cols; val col = s % cols
+                val out = ByteArray(g.nx * g.ny)
+                for (j in 0 until g.ny) {
+                    bmp.getPixels(row, 0, g.nx, col * g.nx, r * g.ny + j, g.nx, 1)
+                    for (i in 0 until g.nx) out[j * g.nx + i] = ((row[i] shr 16) and 255).toByte()
+                }
+                out
+            }
+            bmp.recycle()
+            g.bytes[key] = fr to lut
         }
 
         /** Rows evenly spaced on the map (not in latitude), so the picture lines up with it. */
@@ -587,7 +694,7 @@ class MapView(ctx: Context, memMb: Int = 48) : View(ctx) {
 
     private fun drawGrid(c: Canvas, st: GridStyle, slot: Int) {
         val g = grid ?: return
-        val scale = 10
+        val scale = max(1, (170f / (g.nx - 1)).roundToInt())
         val bw = (g.nx - 1) * scale + 1
         val bh = (g.ny - 1) * scale + 1
         val old = gridBmp[slot]
@@ -609,8 +716,8 @@ class MapView(ctx: Context, memMb: Int = 48) : View(ctx) {
         val label = st.label ?: return
         // Values at every other point, where there is room.
         text.textSize = dp(13f); text.typeface = Typeface.DEFAULT_BOLD; text.textAlign = Paint.Align.CENTER
-        val stepX = (dst.width() / (g.nx - 1)).let { if (it < dp(48f)) 2 else 1 }
-        val stepY = (dst.height() / (g.ny - 1)).let { if (it < dp(36f)) 2 else 1 }
+        val stepX = max(1, kotlin.math.ceil(dp(48f) / abs(dst.width() / (g.nx - 1))).toInt())
+        val stepY = max(1, kotlin.math.ceil(dp(36f) / abs(dst.height() / (g.ny - 1))).toInt())
         for (j in 1 until g.ny - 1 step stepY) for (i in 1 until g.nx - 1 step stepX) {
             val t = v[j * g.nx + i]
             if (t.isNaN()) continue

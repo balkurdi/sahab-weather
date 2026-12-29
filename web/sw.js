@@ -1,6 +1,6 @@
 // Sahab's offline helper: keeps the page's own files and fonts on the phone, so the page opens
 // at once and without internet. Weather, radar and map tiles always come from the network.
-const CACHE = 'sahab-v1';
+const CACHE = 'sahab-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'i18n.js', 'lib/leaflet.js', 'lib/leaflet.css',
   'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const FONTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
@@ -21,6 +21,12 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   const own = url.origin === self.location.origin && url.pathname.startsWith(new URL('./', self.location).pathname);
   if (!own && !FONTS.includes(url.hostname)) return;
+  // The wide map's data changes every three hours: the network first, the saved copy without internet.
+  if (own && url.pathname.includes('/data/')) {
+    e.respondWith(caches.open(CACHE).then(c => fetch(req).then(r => { if (r.ok) c.put(req, r.clone()); return r; })
+      .catch(() => c.match(req, { ignoreSearch: true }).then(hit => hit || Response.error()))));
+    return;
+  }
   // The saved copy answers at once; a fresh copy is fetched behind it for next time.
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(req, { ignoreSearch: own });

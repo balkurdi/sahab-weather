@@ -850,6 +850,8 @@ class MainActivity : Activity() {
         group(L.t("الخريطة", "Map"), listOf(
             seg("wind", blue, L.t("سرعة التشغيل", "Play speed"), MapPanel.SPEEDS.map { (if (it % 1f == 0f) it.toInt().toString() else it.toString()) + "×" },
                 MapPanel.SPEEDS.indexOf(prefs.speed).coerceAtLeast(0)) { prefs.speed = MapPanel.SPEEDS[it] },
+            seg("pin", violet, L.t("دقة الخريطة الواسعة", "Wide map detail"), listOf(L.t("9 كم", "9 km"), L.t("25 كم", "25 km")),
+                if (prefs.res == "0p1") 0 else 1) { mapPanel.setRes(if (it == 0) "0p1" else "0p25") },
             seg("sun", amber, L.t("شكل الخريطة", "Map style"), listOf(L.t("فاتح", "Light"), L.t("داكن", "Dark")),
                 if (prefs.mapLight) 0 else 1) { prefs.mapLight = it == 0; mapPanel.themeChanged() },
             nav("pin", teal, L.t("الخريطة بملء الشاشة", "Full-screen map"), "") { d.dismiss(); MapActivity.open(this) },

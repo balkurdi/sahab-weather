@@ -321,6 +321,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("cartoKey", "")!!
         set(v) = sp.edit().putString("cartoKey", v.trim()).apply()
 
+    /** Detail of the wide map: "0p1" for 9 km, "0p25" for 25 km. */
+    var res: String
+        get() = if (sp.getString("res", "0p1") == "0p25") "0p25" else "0p1"
+        set(v) = sp.edit().putString("res", v).apply()
+
     /** Temperatures in Fahrenheit instead of Celsius. */
     var fahr: Boolean
         get() = sp.getBoolean("fahr", false)

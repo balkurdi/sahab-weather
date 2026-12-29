@@ -63,6 +63,9 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
     private var hold = 0
     private var gridBusy = false
     private var lastGridTry = 0L
+    private lateinit var resBt: Button
+    private fun resText() = if (prefs.res == "0p1") L.t("9 كم", "9 km") else L.t("25 كم", "25 km")
+    private var regionBusy = false
 
     private class Mode(
         val name: String,
@@ -314,8 +317,64 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         return doubleArrayOf(lon0, lat0, lon1, lat1)
     }
 
+    /** The wide map serves these layers wherever the middle of the view is between Egypt, Iraq, Turkey and Saudi Arabia. */
+    private fun regionView(): Boolean {
+        val st = modes[mode].style ?: return false
+        if (modes[mode].kind != 2 || st.key !in Grid.REGION_KEYS) return false
+        val v = visible()
+        return Grid.inRegion(map.lon, map.lat) && v[2] - v[0] < 70
+    }
+
+    fun setRes(r: String) {
+        if (r == prefs.res) return
+        prefs.res = r
+        resBt.text = resText()
+        if (map.grid?.region?.isNotEmpty() == true) map.grid = null
+        regionShared = null
+        ensureGrid(force = true)
+    }
+
+    private fun ensureRegion(then: (() -> Unit)?) {
+        val st = modes[mode].style ?: return
+        val keys = listOfNotNull(st.key, st.under?.key) + (if (st.particles) listOf("u", "v") else emptyList())
+        val have = regionShared?.takeIf { it.region == prefs.res && System.currentTimeMillis() - it.fetched < 20 * 60_000 }
+        if (have != null && keys.all { have.has(it) }) { useRegion(have); then?.invoke(); return }
+        if (regionBusy) return
+        regionBusy = true
+        if (modes[mode].kind == 2 && map.grid?.region != prefs.res) timeText.text = L.t("جارٍ تحميل الخريطة الواسعة…", "Loading the wide map…")
+        val res = prefs.res
+        Thread {
+            val g = try {
+                val old = regionShared
+                val fresh = Grid.region(act, res)
+                val use = if (old != null && old.region == res && old.built == fresh.built) old.also { it.fetched = System.currentTimeMillis() } else fresh
+                keys.forEach { Grid.regionField(act, use, it) }
+                use
+            } catch (e: Throwable) { null }
+            ui.post {
+                regionBusy = false
+                if (g == null || res != prefs.res) { if (g == null) fallbackGrid(then); return@post }
+                regionShared = g
+                useRegion(g); then?.invoke()
+            }
+        }.start()
+    }
+
+    private fun useRegion(g: Grid) {
+        if (map.grid !== g) { map.grid = g; pos = 0f }
+        resBt.visibility = View.VISIBLE
+        if (modes[mode].kind == 2) afterGrid()
+    }
+
+    /** When the wide map can't be had, the forecast for the view itself, from Open-Meteo. */
+    private fun fallbackGrid(then: (() -> Unit)?) { noRegion = true; ensureGrid(false, then); noRegion = false }
+    private var noRegion = false
+
     private fun ensureGrid(force: Boolean, then: (() -> Unit)? = null) {
         if (map.width == 0) { ui.postDelayed({ ensureGrid(force, then) }, 200); return }
+        if (!noRegion && regionView()) { ensureRegion(then); return }
+        resBt.visibility = View.GONE
+        if (map.grid?.region?.isNotEmpty() == true) { map.grid = shared; pos = 0f }
         val v = visible()
         if (map.grid == null) shared?.let { map.grid = it }
         val g = map.grid
@@ -365,7 +424,9 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         seek.max = (g.times.size - 1) * STEPS
         ticks.set(g.times, true)
         if (pos == 0f) pos = nowPos(g)
-        note.text = modes[mode].note + (if (g.model.isNotEmpty()) L.t(" النموذج: ECMWF بدقة 9 كم.", " Model: ECMWF, 9 km.") else "") + L.t(" البيانات عبر Open-Meteo.", " Data by Open-Meteo.")
+        note.text = modes[mode].note + if (g.region.isNotEmpty())
+            L.t(" الخريطة الواسعة: بيانات ECMWF المفتوحة بدقة ${g.km} كم (CC BY 4.0)، تُحدَّث كل 3 ساعات.", " Wide map: ECMWF open data at ${g.km} km (CC BY 4.0), updated every 3 hours.")
+        else (if (g.model.isNotEmpty()) L.t(" النموذج: ECMWF بدقة 9 كم.", " Model: ECMWF, 9 km.") else "") + L.t(" البيانات عبر Open-Meteo.", " Data by Open-Meteo.")
         note.append(if (prefs.cartoKey.isBlank()) "\n© OpenStreetMap contributors" else "\n© OpenStreetMap contributors, © CARTO")
         show()
         map.invalidate()
@@ -392,7 +453,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
             pos = pos.coerceIn(0f, (g.times.size - 1).toFloat())
             map.gridPos = pos
             val i = floor(pos).toInt().coerceIn(0, g.times.size - 1)
-            val t = g.times[i] + ((pos - i) * 3600).toLong()
+            val t = g.times[i] + ((pos - i) * g.step).toLong()
             // Shown to the nearest 10 minutes while it plays.
             clock.timeZone = TimeZone.getDefault()
             timeText.text = clock.format(java.util.Date((t / 600) * 600 * 1000))
@@ -426,7 +487,8 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
                     if (hold == 0) { pos = if (md.kind == 2) map.grid?.let { nowPos(it) } ?: 0f else 0f; show() }
                 } else {
                     // At 1×, pictures: one every 0.7 s; forecast: one hour every 0.26 s. The speed button multiplies this.
-                    pos += (if (md.kind == 2) 1f / 8f else 1f / 21f) * prefs.speed
+                    // A three-hour frame of the wide map plays three times as long, so time moves at the same pace.
+                    pos += (if (md.kind == 2) 1f / 8f * 3600f / (map.grid?.step ?: 3600L) else 1f / 21f) * prefs.speed
                     if (pos >= last) { pos = last.toFloat(); hold = 45 }
                     show()
                 }
@@ -440,6 +502,15 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         info.visibility = View.VISIBLE
         val g = map.grid
         if (g != null) loadAir(g)
+        val pointKeys = listOf("temp", "feel", "precip", "u", "v", "cloud", "dew", "pres")
+        if (g != null && g.region.isNotEmpty() && pointKeys.any { !g.has(it) }) {
+            info.text = L.t("جارٍ تحميل التوقعات لهذه النقطة…", "Loading the forecast for this point…")
+            Thread {
+                val ok = try { pointKeys.forEach { Grid.regionField(act, g, it) }; true } catch (e: Throwable) { false }
+                ui.post { if (ok && map.grid === g) map.pin?.let { updatePoint(it[0], it[1]) } }
+            }.start()
+            return
+        }
         if (g == null || g.at("temp", 0f, lon, lat).isNaN()) {
             info.text = L.t("جارٍ تحميل التوقعات لهذه النقطة…", "Loading the forecast for this point…")
             ensureGrid(force = false) { map.pin?.let { updatePoint(it[0], it[1]) } }
@@ -457,7 +528,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         val i = floor(p).toInt().coerceIn(0, g.times.size - 1)
         clock.timeZone = TimeZone.getDefault()
         val sb = StringBuilder()
-        sb.append(L.t("هذه النقطة، ", "This point, ")).append(clock.format(java.util.Date((g.times[i] + ((p - i) * 3600).toLong()) * 1000))).append('\n')
+        sb.append(L.t("هذه النقطة، ", "This point, ")).append(clock.format(java.util.Date((g.times[i] + ((p - i) * g.step).toLong()) * 1000))).append('\n')
         sb.append(L.t("الحرارة ${deg(t)}، والمحسوسة ${deg(v("feel"))}\n", "Temperature ${deg(t)}, feels like ${deg(v("feel"))}\n"))
         val pr = v("precip")
         sb.append(when {
@@ -645,6 +716,11 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         val spLp = LinearLayout.LayoutParams(-2, -2)
         spLp.marginStart = dp(8f).toInt()
         row.addView(speedBt, spLp)
+        // 9 km or 25 km for the wide map, shown while it is in use.
+        resBt = pill(resText())
+        resBt.visibility = View.GONE
+        resBt.setOnClickListener { setRes(if (prefs.res == "0p1") "0p25" else "0p1") }
+        row.addView(resBt, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8f).toInt() })
         timeText = TextView(context)
         timeText.setTextColor(Palette.ON_DARK); timeText.textSize = 16f
         timeText.gravity = Gravity.CENTER
@@ -697,6 +773,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         private var satAt = 0L
         private var satLight: Boolean? = null
         private var shared: Grid? = null
+        private var regionShared: Grid? = null
     }
 }
 
