@@ -499,6 +499,7 @@ const ICON = {
   frost: svg('<path d="M10 4.5a2 2 0 0 1 4 0v9.8a4.2 4.2 0 1 1-4 0z"/><path d="M12 15v2M18 5l3 3M21 5l-3 3"/>'),
   wind: svg('<path d="M3 8.5h11a3 3 0 1 0-3-3M3 12.5h15.5a3 3 0 1 1-3 3M3 16.5h7"/>'),
   ok: svg('<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/>'),
+  share: svg('<path d="M12 15V3.5M7.5 8L12 3.5 16.5 8"/><path d="M5 11.5v7.5a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-7.5"/>'),
   expand: svg('<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>'),
 };
 
@@ -1459,6 +1460,7 @@ function initMap() {
   $('zin').onclick = () => map.zoomIn(1);
   $('zout').onclick = () => map.zoomOut(1);
   $('me').onclick = () => map.setView([place().lat, place().lon], 7);
+  $('shareBtn').innerHTML = ICON.share; $('shareBtn').setAttribute('aria-label', S.shareVideo); $('shareBtn').onclick = () => shareVideo();
   $('theme').onclick = () => { store.set('mapLight', !store.get('mapLight', true)); applyTheme(); };
   $('playBtn').onclick = () => setPlaying(!playing);
   $('speedBtn').textContent = speedText();
