@@ -91,14 +91,22 @@ async function drawVideoFrame(x, W, H, box, s) {
 }
 
 let recording = false;
+function videoNote(msg, detail) {
+  dialog(`<p>${esc(msg)}</p>` + (detail ? `<p class="foot" dir="ltr">${esc(detail)}</p>` : '') + closeRow(), d => { $('closeD').onclick = () => d.close(); });
+}
+
 async function shareVideo() {
+  try { await makeVideo(); } catch (e) { recording = false; videoNote(S.videoFailed, String(e && e.message || e)); }
+}
+
+async function makeVideo() {
   if (recording || !map) return;
   const md = MODES[mode], btn = $('shareBtn');
   const g = grid, fr = frames();
-  if (md.kind === 'grid' ? !g : fr.length < 2) return;
+  if (md.kind === 'grid' ? !g : fr.length < 2) { videoNote(S.videoWait); return; }
   const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
   const cvTest = document.createElement('canvas');
-  if (!mime || !cvTest.captureStream) { dialog(`<p>${esc(S.videoUnsupported)}</p>` + closeRow(), d => { $('closeD').onclick = () => d.close(); }); return; }
+  if (!mime || !cvTest.captureStream) { videoNote(S.videoUnsupported, window.MediaRecorder ? '' : 'no MediaRecorder'); return; }
   recording = true; btn.disabled = true; btn.classList.add('busy');
   const wasPlaying = playing, oldPos = pos;
   setPlaying(false);
@@ -142,7 +150,7 @@ async function shareVideo() {
       d.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 60000), { once: true });
     });
   } catch (e) {
-    dialog(`<p>${esc(S.videoFailed)}</p>` + closeRow(), d => { $('closeD').onclick = () => d.close(); });
+    videoNote(S.videoFailed, String(e && e.message || e));
   } finally {
     recording = false; btn.disabled = false; btn.classList.remove('busy');
     pos = oldPos; show(); if (wasPlaying) setPlaying(true);
