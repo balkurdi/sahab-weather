@@ -1607,7 +1607,7 @@ async function drawVideoFrame(x, W, H, box, s) {
     if (r.width) x.drawImage(cv, (r.left - box.left) * s, (r.top - box.top) * s, r.width * s, r.height * s);
   }
   // Name, layer and time on top; the colour scale and sources at the bottom.
-  const pad = 14 * s / 1.5, fs = Math.round(15 * s / 1.5);
+  const fs = Math.round(W / 27), pad = Math.round(W / 32);
   x.fillStyle = 'rgba(17,26,43,.82)'; x.fillRect(0, 0, W, fs * 2.6);
   x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.direction = RTL ? 'rtl' : 'ltr';
   x.font = '700 ' + fs + 'px ' + FONT; x.textAlign = RTL ? 'right' : 'left';
