@@ -1674,7 +1674,7 @@ async function makeVideo() {
     const url = URL.createObjectURL(file);
     const canShare = navigator.canShare && navigator.canShare({ files: [file] });
     // Sharing needs a fresh tap, so the finished video waits behind a button.
-    dialog(`<h3>${esc(S.videoReady)}</h3><video src="${url}" autoplay muted loop playsinline style="width:100%;border-radius:16px;background:#000"></video>` +
+    dialog(`<h3>${esc(S.videoReady)}</h3><video src="${url}" autoplay muted loop playsinline style="display:block;width:100%;max-height:62vh;object-fit:contain;border-radius:16px;background:#000"></video>` +
       closeRow(S.close, (canShare ? `<button class="pill" id="vShare">${esc(S.share)}</button>` : '') + `<a class="pill" id="vSave" href="${url}" download="${file.name}" style="text-decoration:none;display:inline-flex;align-items:center">${esc(S.saveVideo)}</a>`), d => {
       $('closeD').onclick = () => d.close();
       if (canShare) $('vShare').onclick = async () => {
