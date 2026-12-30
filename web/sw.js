@@ -1,12 +1,12 @@
 // Sahab's offline helper: keeps the page's own files and fonts on the phone, so the page opens
 // at once and without internet. Weather, radar and map tiles always come from the network.
-const CACHE = 'sahab-v3';
+const CACHE = 'sahab-v4';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'share.js', 'i18n.js', 'lib/leaflet.js', 'lib/leaflet.css',
   'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const FONTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -30,7 +30,8 @@ self.addEventListener('fetch', e => {
   // The saved copy answers at once; a fresh copy is fetched behind it for next time.
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(req, { ignoreSearch: own });
-    const fresh = fetch(req).then(r => { if (r && (r.ok || r.type === 'opaque')) c.put(req, r.clone()); return r; }).catch(() => null);
+    // GitHub Pages lets browsers keep files for 10 minutes; ask it whether each one changed.
+    const fresh = (own ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req)).then(r => { if (r && (r.ok || r.type === 'opaque')) c.put(req, r.clone()); return r; }).catch(() => null);
     if (hit) { e.waitUntil(fresh); return hit; }
     return (await fresh) || (req.mode === 'navigate' ? c.match('index.html') : Response.error());
   }));
