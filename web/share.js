@@ -96,6 +96,7 @@ function videoNote(msg, detail) {
 }
 
 async function shareVideo() {
+  $('mtime').textContent = S.recording;
   try { await makeVideo(); } catch (e) { recording = false; videoNote(S.videoFailed, String(e && e.message || e)); }
 }
 
@@ -156,3 +157,7 @@ async function makeVideo() {
     pos = oldPos; show(); if (wasPlaying) setPlaying(true);
   }
 }
+
+// TEMP: show script errors on the map note while testing the video.
+window.addEventListener('error', e => { const n = document.getElementById('mnote'); if (n) n.textContent = 'ERR ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno; });
+window.addEventListener('unhandledrejection', e => { const n = document.getElementById('mnote'); if (n) n.textContent = 'REJ ' + (e.reason && e.reason.message || e.reason); });
