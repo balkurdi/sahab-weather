@@ -1534,7 +1534,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 // The map is drawn again, frame by frame, onto a canvas that is recorded. Map pictures are
 // copied with permission to read them; a layer whose site refuses that is left out of the video.
 
-const VIDEO_SECONDS = 8, VIDEO_FPS = 30, VIDEO_WIDTH = 720;
+const VIDEO_FPS = 30, VIDEO_WIDTH = 720;
 const corsCache = new Map();
 function corsImg(src) {
   if (!corsCache.has(src)) corsCache.set(src, new Promise(res => {
@@ -1651,17 +1651,18 @@ async function makeVideo() {
     const s = VIDEO_WIDTH / box.width, W = VIDEO_WIDTH, H = Math.round(box.height * s / 2) * 2;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
-    // From now over the next two days for a forecast; the whole loop for radar or satellite.
-    let a, b;
-    if (md.kind === 'grid') { a = nowPos(g); b = Math.min(g.times.length - 1, a + 48 * 3600 / gStep(g)); if (b - a < 2) a = Math.max(0, b - 16); }
-    else { a = 0; b = fr.length - 1; }
+    // The whole timeline, past days and coming days, at the pace the map plays at its chosen speed.
+    let a = 0, b, secs;
+    if (md.kind === 'grid') { b = g.times.length - 1; secs = (g.times[b] - g.times[0]) / 3600 * 0.264 / speed; }
+    else { b = fr.length - 1; secs = b * 0.7 / speed; }
+    secs = Math.max(8, Math.min(60, secs));
     pos = a; show(); await drawVideoFrame(x, W, H, box, s);
     const stream = cv.captureStream(VIDEO_FPS);
-    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 });
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2_500_000 });
     const parts = []; rec.ondataavailable = e => e.data.size && parts.push(e.data);
     const stopped = new Promise(r => rec.onstop = r);
     rec.start(500);
-    const n = VIDEO_SECONDS * VIDEO_FPS, t0 = performance.now();
+    const n = Math.round(secs * VIDEO_FPS), t0 = performance.now();
     for (let k = 0; k <= n; k++) {
       pos = a + (b - a) * k / n; show();
       await drawVideoFrame(x, W, H, box, s);

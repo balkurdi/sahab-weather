@@ -500,7 +500,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
     private lateinit var shareBt: FrameLayout
     private var recording = false
 
-    /** Records the next two days of the forecast (or the whole picture loop) and opens the share sheet. */
+    /** Records the whole timeline (or the whole picture loop) and opens the share sheet. */
     private fun shareVideo() {
         if (recording || map.width == 0) return
         val md = modes[mode]
@@ -519,15 +519,16 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         recording = true; shareBt.isEnabled = false; shareBt.alpha = 0.5f
         val wasPlaying = playing; val oldPos = pos
         setPlaying(false)
-        val a: Float; val b: Float
+        // The whole timeline, past days and coming days, at the pace the map plays at its chosen speed.
+        val a = 0f; val b: Float; var secs: Float
         if (md.kind == 2) {
-            val last = (g!!.times.size - 1).toFloat()
-            b = min(last, nowPos(g) + 48f * 3600f / g.step)
-            a = if (b - nowPos(g) < 2f) max(0f, b - 16f) else nowPos(g)
-        } else { a = 0f; b = (f.size - 1).toFloat() }
+            b = (g!!.times.size - 1).toFloat()
+            secs = (g.times.last() - g.times.first()) / 3600f * 0.264f / prefs.speed
+        } else { b = (f.size - 1).toFloat(); secs = b * 0.7f / prefs.speed }
+        secs = secs.coerceIn(8f, 60f)
         val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
         val bc = Canvas(bmp)
-        val n = VideoRecorder.SECONDS * VideoRecorder.FPS
+        val n = (secs * VideoRecorder.FPS).roundToInt()
         val t0 = android.os.SystemClock.uptimeMillis()
         var k = 0
         fun done(ok: Boolean) {

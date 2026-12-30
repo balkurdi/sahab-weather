@@ -29,7 +29,7 @@ class VideoRecorder(private val file: File, val width: Int, val height: Int) {
     init {
         val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
         fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-        fmt.setInteger(MediaFormat.KEY_BIT_RATE, 5_000_000)
+        fmt.setInteger(MediaFormat.KEY_BIT_RATE, 2_500_000)
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
         fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -81,7 +81,6 @@ class VideoRecorder(private val file: File, val width: Int, val height: Int) {
 
     companion object {
         const val FPS = 30
-        const val SECONDS = 8
         const val WIDTH = 720
     }
 }
