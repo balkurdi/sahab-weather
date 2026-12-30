@@ -497,6 +497,109 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         }
     }
 
+    private lateinit var shareBt: FrameLayout
+    private var recording = false
+
+    /** Records the next two days of the forecast (or the whole picture loop) and opens the share sheet. */
+    private fun shareVideo() {
+        if (recording || map.width == 0) return
+        val md = modes[mode]
+        val g = map.grid
+        val f = frames()
+        if (if (md.kind == 2) g == null else f.size < 2) {
+            android.widget.Toast.makeText(act, L.t("انتظر حتى تظهر الخريطة.", "Wait for the map to load."), android.widget.Toast.LENGTH_SHORT).show(); return
+        }
+        val w = VideoRecorder.WIDTH
+        val sc = w / map.width.toFloat()
+        val h = (((map.height * sc) / 16f).roundToInt() * 16).coerceIn(480, 1600)
+        val dir = java.io.File(act.cacheDir, "share").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(java.util.Date())
+        val file = java.io.File(dir, "sahab-$stamp.mp4")
+        val rec = try { VideoRecorder(file, w, h) } catch (e: Throwable) { videoFailed(); return }
+        recording = true; shareBt.isEnabled = false; shareBt.alpha = 0.5f
+        val wasPlaying = playing; val oldPos = pos
+        setPlaying(false)
+        val a: Float; val b: Float
+        if (md.kind == 2) {
+            val last = (g!!.times.size - 1).toFloat()
+            b = min(last, nowPos(g) + 48f * 3600f / g.step)
+            a = if (b - nowPos(g) < 2f) max(0f, b - 16f) else nowPos(g)
+        } else { a = 0f; b = (f.size - 1).toFloat() }
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val bc = Canvas(bmp)
+        val n = VideoRecorder.SECONDS * VideoRecorder.FPS
+        val t0 = android.os.SystemClock.uptimeMillis()
+        var k = 0
+        fun done(ok: Boolean) {
+            Thread {
+                val ready = try { rec.finish(ok) } catch (e: Throwable) { false }
+                ui.post {
+                    recording = false; shareBt.isEnabled = true; shareBt.alpha = 1f
+                    pos = oldPos; show(); if (wasPlaying) setPlaying(true)
+                    if (ready) sendVideo(file, md.name) else videoFailed()
+                }
+            }.start()
+        }
+        val step = object : Runnable {
+            override fun run() {
+                if (!isAttachedToWindow) { done(false); return }
+                try {
+                    pos = a + (b - a) * k / n; show()
+                    bc.drawColor(if (prefs.mapLight) 0xFFD8DBDF.toInt() else 0xFF0E1422.toInt())
+                    bc.save(); bc.scale(sc, sc); map.draw(bc); bc.restore()
+                    videoBands(bc, w, h, md.name)
+                    rec.frame(bmp)
+                } catch (e: Throwable) { done(false); return }
+                k++
+                if (k > n) done(true) else ui.postAtTime(this, t0 + k * 1000L / VideoRecorder.FPS)
+            }
+        }
+        ui.post(step)
+    }
+
+    /** The name, layer and time at the top of the video; the colour key and sources at the bottom. */
+    private fun videoBands(c: Canvas, w: Int, h: Int, layer: String) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val fs = 26f; val pad = 22f
+        p.color = 0xD1111A2B.toInt()
+        c.drawRect(0f, 0f, w.toFloat(), fs * 2.6f, p)
+        p.color = Palette.ON_DARK; p.textSize = fs
+        p.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        val title = L.t("سحاب", "Sahab") + " · " + layer
+        val time = timeText.text.toString()
+        val base = fs * 1.3f - (p.descent() + p.ascent()) / 2
+        p.textAlign = if (L.en) Paint.Align.LEFT else Paint.Align.RIGHT
+        c.drawText(title, if (L.en) pad else w - pad, base, p)
+        p.typeface = android.graphics.Typeface.DEFAULT
+        p.textAlign = if (L.en) Paint.Align.RIGHT else Paint.Align.LEFT
+        c.drawText(time, if (L.en) w - pad else pad, base, p)
+        val lgH = if (legend.legend != null && legend.width > 0) legend.height * ((w - 2 * pad) / legend.width) else 0f
+        val bh = lgH + fs * 1.8f
+        p.color = 0xD1111A2B.toInt()
+        c.drawRect(0f, h - bh, w.toFloat(), h.toFloat(), p)
+        if (lgH > 0) {
+            c.save(); c.translate(pad, h - bh + fs * 0.3f); c.scale((w - 2 * pad) / legend.width, (w - 2 * pad) / legend.width); legend.draw(c); c.restore()
+        }
+        p.color = Palette.ON_DARK_DIM; p.textSize = fs * 0.62f; p.textAlign = Paint.Align.CENTER
+        val src = note.text.toString().lineSequence().firstOrNull()?.take(90) ?: ""
+        c.drawText(src.ifBlank { "© OpenStreetMap" }, w / 2f, h - fs * 0.55f, p)
+    }
+
+    private fun sendVideo(file: java.io.File, layer: String) {
+        val uri = android.net.Uri.parse("content://${act.packageName}.share/${file.name}")
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("video/mp4")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_TEXT, L.t("سحاب", "Sahab") + " · " + layer)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = android.content.ClipData.newRawUri("", uri)
+        val chooser = Intent.createChooser(send, L.t("مشاركة فيديو الخريطة", "Share map video")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try { act.startActivity(chooser) } catch (e: Throwable) { videoFailed() }
+    }
+
+    private fun videoFailed() =
+        android.widget.Toast.makeText(act, L.t("لم أستطع صنع الفيديو هذه المرة. جرّب مرة أخرى.", "Couldn't make the video this time. Try again."), android.widget.Toast.LENGTH_LONG).show()
+
     /** What the forecast says at a point the user tapped, at the moment shown. */
     private fun showPoint(lon: Double, lat: Double) {
         info.visibility = View.VISIBLE
@@ -691,6 +794,13 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
             lp.topMargin = dp(8f).toInt()
             side.addView(bt, lp)
         }
+        // Share a short video of the map as it plays.
+        shareBt = FrameLayout(context)
+        shareBt.background = round(0xDD1B2538.toInt(), dp(20f))
+        shareBt.contentDescription = L.t("مشاركة فيديو الخريطة", "Share map video")
+        shareBt.addView(Glyph(context, "share", Palette.ON_DARK), FrameLayout.LayoutParams(dp(22f).toInt(), dp(22f).toInt(), Gravity.CENTER))
+        shareBt.setOnClickListener { shareVideo() }
+        side.addView(shareBt, LinearLayout.LayoutParams(dp(48f).toInt(), dp(48f).toInt()).apply { topMargin = dp(8f).toInt() })
         val sideLp = FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)
         sideLp.marginStart = dp(10f).toInt()
         root.addView(side, sideLp)

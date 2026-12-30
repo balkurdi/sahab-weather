@@ -58,6 +58,7 @@ class Glyph(ctx: Context, var kind: String, var color: Int, private val fill: In
 
     private fun shape(c: Canvas) {
         when (kind) {
+            "share" -> { line(c, 12f, 15f, 12f, 3.5f); poly(c, false, 7.5f, 8f, 12f, 3.5f, 16.5f, 8f); poly(c, false, 5f, 11.5f, 5f, 20.5f, 19f, 20.5f, 19f, 11.5f) }
             "snow" -> {
                 line(c, 12f, 2.5f, 12f, 21.5f, 3.8f, 7.25f, 20.2f, 16.75f, 3.8f, 16.75f, 20.2f, 7.25f)
                 poly(c, false, 9.5f, 4f, 12f, 6f, 14.5f, 4f)
