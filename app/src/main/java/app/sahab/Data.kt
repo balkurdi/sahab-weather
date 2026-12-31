@@ -298,6 +298,21 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("alerts", true)
         set(v) = sp.edit().putBoolean("alerts", v).apply()
 
+    /** Alert when the pink band of the map (moderate rain or heavier) is forecast over the chosen place. */
+    var pinkAlert: Boolean
+        get() = sp.getBoolean("pinkAlert", true)
+        set(v) = sp.edit().putBoolean("pinkAlert", v).apply()
+
+    /** When the pink band was last forecast to arrive (end of its three-hour window), 0 when none. */
+    var pinkAt: Long
+        get() = sp.getLong("pinkAt", 0)
+        set(v) = sp.edit().putLong("pinkAt", v).apply()
+
+    /** The arrival the "about three hours away" reminder was sent for. */
+    var pinkSoon: Long
+        get() = sp.getLong("pinkSoon", 0)
+        set(v) = sp.edit().putLong("pinkSoon", v).apply()
+
     var lastAlert: Long
         get() = sp.getLong("lastAlert", 0)
         set(v) = sp.edit().putLong("lastAlert", v).apply()

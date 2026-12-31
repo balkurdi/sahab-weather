@@ -77,6 +77,7 @@ object Alerts {
         val f = Weather.fetch(ctx, place)
         Widgets.update(ctx, f)
         morning(ctx, prefs, place, f)
+        try { pink(ctx, prefs, place) } catch (_: Exception) {}
         if (!prefs.alerts) return
         val now = System.currentTimeMillis() / 1000
         val ahead = f.quartersAhead(now).take(5)
@@ -89,6 +90,63 @@ object Alerts {
         val sentence = Summary.nextHours(f.current, f.quarters, now).first
         notify(ctx, L.t("مطر قريب في ${place.name}", "Rain soon in ${place.name}"), sentence)
         prefs.lastAlert = System.currentTimeMillis()
+    }
+
+    /** Rain of 4 mm an hour or more: where the map's colour turns pink. */
+    const val PINK = 4f
+
+    /**
+     * Warns when the wide map's forecast first shows the pink band over the chosen place, again whenever a new
+     * forecast moves it by three hours or more or drops it, and once more about three hours before it arrives.
+     * Uses the same ECMWF data the map shows, so the alert and the map agree.
+     */
+    private fun pink(ctx: Context, prefs: Prefs, place: Place) {
+        if (!prefs.pinkAlert || !Grid.inRegion(place.lon, place.lat)) return
+        val g = Grid.region(ctx, prefs.res)
+        Grid.regionField(ctx, g, "precip")
+        val now = System.currentTimeMillis() / 1000
+        val step = g.step
+        val d = 0.08
+        val spots = listOf(0.0 to 0.0, d to 0.0, -d to 0.0, 0.0 to d, 0.0 to -d)
+        var at = 0L
+        for (i in g.times.indices) {
+            if (g.times[i] <= now) continue
+            val v = spots.maxOf { (dx, dy) -> kotlin.math.abs(g.at("precip", i.toFloat(), place.lon + dx, place.lat + dy)).let { if (it.isNaN()) 0f else it } }
+            if (v >= PINK) { at = g.times[i]; break }
+        }
+        val old = prefs.pinkAt
+        val where = place.name
+        fun window(t: Long): String { val a = Fmt.dayWord(t - step); return L.t("$a بين ${Fmt.hourText(t - step)} و${Fmt.hourText(t)}", "$a between ${Fmt.hourText(t - step)} and ${Fmt.hourText(t)}") }
+        val ch = "pink"; val chName = L.t("المنطقة الزهرية على الخريطة", "Pink band on the map")
+        when {
+            at == 0L && old == 0L -> return
+            at == 0L -> {
+                if (old - step > now) notify(ctx, L.t("لم تعد المنطقة الزهرية متوقعة فوق $where", "Pink band no longer expected over $where"),
+                    L.t("آخر تحديث للخريطة لا يُظهر مطراً بهذه الشدة فوق $where في الأيام القادمة.", "The latest map update shows no rain this heavy over $where in the coming days."), 9, ch, chName)
+                prefs.pinkAt = 0; prefs.pinkSoon = 0
+            }
+            old == 0L || old <= now -> {
+                notify(ctx, L.t("المنطقة الزهرية قادمة إلى $where", "Pink band coming to $where"),
+                    L.t("تتوقع الخريطة مطراً متوسطاً أو أغزر (4 ملم في الساعة فأكثر) فوق $where ${window(at)}.",
+                        "The map forecasts moderate or heavier rain (4 mm an hour or more) over $where ${window(at)}."), 9, ch, chName)
+                prefs.pinkAt = at
+                prefs.pinkSoon = if (at - step - now <= 3 * 3600) at else 0
+            }
+            kotlin.math.abs(at - old) >= step -> {
+                val sooner = at < old
+                notify(ctx, L.t(if (sooner) "المنطقة الزهرية صارت أقرب إلى $where" else "تأخّر وصول المنطقة الزهرية إلى $where",
+                        if (sooner) "Pink band now sooner over $where" else "Pink band now later over $where"),
+                    L.t("صار موعدها ${window(at)}، بدل ${window(old)}.", "It is now due ${window(at)}, instead of ${window(old)}."), 9, ch, chName)
+                prefs.pinkAt = at
+                prefs.pinkSoon = if (at - step - now <= 3 * 3600) at else 0
+            }
+        }
+        val a = prefs.pinkAt
+        if (a > now && a - step - now <= 3 * 3600 && prefs.pinkSoon != a) {
+            notify(ctx, L.t("المنطقة الزهرية تقترب من $where", "Pink band close to $where"),
+                L.t("مطر متوسط أو أغزر متوقع ${window(a)}.", "Moderate or heavier rain is due ${window(a)}."), 9, ch, chName)
+            prefs.pinkSoon = a
+        }
     }
 
     /** Once a day, at the first check after the chosen hour and before 11: the day ahead in two lines. */

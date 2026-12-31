@@ -92,6 +92,25 @@ object Fmt {
 
     fun hour(t: Long, tz: TimeZone) = time(t, tz, "HH:mm")
 
+    /** "today", "tomorrow" or the weekday name, in the phone's own time. */
+    fun dayWord(t: Long): String {
+        val tz = TimeZone.getDefault()
+        val c = java.util.Calendar.getInstance(tz)
+        fun key(cal: java.util.Calendar) = cal.get(java.util.Calendar.YEAR) * 1000 + cal.get(java.util.Calendar.DAY_OF_YEAR)
+        val today = key(c)
+        c.timeInMillis = t * 1000
+        val d = key(c)
+        c.timeInMillis = System.currentTimeMillis(); c.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        return when (d) {
+            today -> L.t("اليوم", "today")
+            key(c) -> L.t("غداً", "tomorrow")
+            else -> L.t("يوم ", "on ") + time(t, tz, "EEEE")
+        }
+    }
+
+    /** An hour on the 12-hour clock, in the phone's own time, such as "3 م" or "3 PM". */
+    fun hourText(t: Long) = time(t, TimeZone.getDefault(), "h a")
+
     fun windDir(deg: Double): String {
         if (deg.isNaN()) return ""
         val names = if (L.en) arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")

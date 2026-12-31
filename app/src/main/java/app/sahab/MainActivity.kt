@@ -862,6 +862,13 @@ class MainActivity : Activity() {
                 Toast.makeText(this, if (it) L.t("سأنبّهك حين يقترب المطر من المكان المختار.", "I'll alert you when rain is near the chosen place.")
                     else L.t("أوقفت تنبيه المطر.", "Rain alerts are off."), Toast.LENGTH_SHORT).show()
             },
+            toggle("rain", rose, L.t("تنبيه المنطقة الزهرية (مطر غزير)", "Pink band alert (heavy rain)"), prefs.pinkAlert) {
+                prefs.pinkAlert = it
+                if (!it) { prefs.pinkAt = 0; prefs.pinkSoon = 0 }
+                Toast.makeText(this, if (it) L.t("سأنبّهك حين تُظهر الخريطة المنطقة الزهرية قادمة، وكلما تغيّر موعدها.", "I'll alert you when the map shows the pink band coming, and whenever its time changes.")
+                    else L.t("أوقفت تنبيه المنطقة الزهرية.", "Pink band alerts are off."), Toast.LENGTH_SHORT).show()
+                if (it) Alerts.runSoon(this)
+            },
             seg("sun", amber, L.t("ملخص الصباح", "Morning summary"), listOf(L.t("إيقاف", "Off"), "6:00", "7:00", "8:00"),
                 listOf(0, 6, 7, 8).indexOf(prefs.morningHour).coerceAtLeast(0)) {
                 prefs.morningHour = listOf(0, 6, 7, 8)[it]
