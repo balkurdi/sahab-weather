@@ -1,6 +1,6 @@
 // Sahab's offline helper: keeps the page's own files and fonts on the phone, so the page opens
 // at once and without internet. Weather, radar and map tiles always come from the network.
-const CACHE = 'sahab-v5';
+const CACHE = 'sahab-v6';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'i18n.js', 'lib/leaflet.js', 'lib/leaflet.css',
   'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const FONTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
@@ -35,5 +35,23 @@ self.addEventListener('fetch', e => {
     const fresh = (own ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req)).then(r => { if (r && (r.ok || r.type === 'opaque')) c.put(req, r.clone()); return r; }).catch(() => null);
     if (hit) { e.waitUntil(fresh); return hit; }
     return (await fresh) || (req.mode === 'navigate' ? c.match('index.html') : Response.error());
+  }));
+});
+
+// Alerts from the Sahab service: rain soon, the morning summary and the pink band.
+self.addEventListener('push', e => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch (_) { m = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(m.title || 'سحاب', {
+    body: m.body || '', tag: m.tag || 'sahab', icon: 'icon-192.png', badge: 'icon-192.png', data: { url: m.url || './' },
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || './', self.location).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const open = list.find(c => c.url.startsWith(new URL('./', self.location).href));
+    return open ? open.focus() : self.clients.openWindow(url);
   }));
 });

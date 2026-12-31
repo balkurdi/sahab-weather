@@ -1,0 +1,291 @@
+// Sahab push service, on Cloudflare Workers: sends the iPhone page its alerts.
+//  - Rain soon: rain expected within the hour at the chosen place (the same rule as the Samsung app).
+//  - Morning summary: once a day after the chosen hour, before 11.
+//  - Pink band: the wide map's pink colour (rain of 4 mm an hour or more) forecast over the place; again
+//    whenever a new forecast moves it by three hours or more or drops it; and about three hours before.
+// Forecast: Open-Meteo. Pink band: the same ECMWF file the map shows, read from the published page.
+// Each phone's subscription is kept in KV under "sub:<hash of its push address>".
+
+const ORIGIN = 'https://balkurdi.github.io';
+const SITE = ORIGIN + '/sahab-weather/';
+const DATA = SITE + 'data/';
+const PINK = 4;           // mm an hour
+const WET = 0.05;         // mm in 15 minutes, as in the app
+const PUSH_HOSTS = [/^web\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /\.push\.apple\.com$/];
+
+export default {
+  async fetch(req, env) {
+    const cors = {
+      'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400',
+    };
+    const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+    if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+    const path = new URL(req.url).pathname;
+    try {
+      if (req.method === 'GET' && path === '/vapid') return json({ key: (await vapid(env)).pub });
+      if (req.method !== 'POST') return json({ error: 'not found' }, 404);
+      const body = await req.json();
+      const sub = body.sub || {};
+      if (!okEndpoint(sub.endpoint)) return json({ error: 'bad subscription' }, 400);
+      const key = 'sub:' + await hash(sub.endpoint);
+      if (path === '/unsubscribe') { await env.SUBS.delete(key); return json({ ok: true }); }
+      if (path === '/subscribe') {
+        if (!sub.keys || !sub.keys.p256dh || !sub.keys.auth) return json({ error: 'bad subscription' }, 400);
+        const old = (await env.SUBS.get(key, 'json')) || {};
+        const lat = +body.lat, lon = +body.lon;
+        if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return json({ error: 'bad place' }, 400);
+        const moved = Math.abs((old.lat ?? 999) - lat) > 0.01 || Math.abs((old.lon ?? 999) - lon) > 0.01;
+        const s = {
+          ...old, sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } },
+          lat, lon, name: String(body.name || '').slice(0, 60), lang: body.lang === 'en' ? 'en' : 'ar',
+          tz: String(body.tz || 'Asia/Amman').slice(0, 60), fahr: !!body.fahr, res: body.res === '0p25' ? '0p25' : '0p1',
+          rain: !!body.rain, pink: !!body.pink, morning: [0, 6, 7, 8].includes(+body.morning) ? +body.morning : 0,
+        };
+        // A new place starts the pink band afresh.
+        if (moved || !s.pink) { s.pinkAt = 0; s.pinkSoon = 0; s.pinkBuilt = ''; }
+        await env.SUBS.put(key, JSON.stringify(s));
+        if (body.test) {
+          const ar = s.lang === 'ar';
+          await send(env, s.sub, { title: ar ? 'سحاب' : 'Sahab', body: ar ? 'الإشعارات تعمل على هذا الهاتف.' : 'Notifications work on this phone.', tag: 'test' });
+        }
+        return json({ ok: true });
+      }
+      return json({ error: 'not found' }, 404);
+    } catch (e) {
+      return json({ error: 'failed' }, 500);
+    }
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(run(env));
+  },
+};
+
+function okEndpoint(e) {
+  try { const u = new URL(e); return u.protocol === 'https:' && PUSH_HOSTS.some(r => r.test(u.hostname)); } catch (_) { return false; }
+}
+
+async function run(env) {
+  const list = await env.SUBS.list({ prefix: 'sub:' });
+  const maps = {};
+  for (const k of list.keys) {
+    const s = await env.SUBS.get(k.name, 'json');
+    if (!s) continue;
+    const before = JSON.stringify(s);
+    let gone = false;
+    try { gone = await checkOne(env, s, maps); } catch (_) { }
+    if (gone) await env.SUBS.delete(k.name);
+    else if (JSON.stringify(s) !== before) await env.SUBS.put(k.name, JSON.stringify(s));
+  }
+}
+
+// ---------- One phone ----------
+async function checkOne(env, s, maps) {
+  const ar = s.lang === 'ar', t = (a, e) => ar ? a : e;
+  const now = Math.floor(Date.now() / 1000);
+  const where = s.name || t('مكانك', 'your place');
+  const out = [];
+  const local = parts(now, s.tz);
+  const morningDue = s.morning > 0 && local.hour >= s.morning && local.hour < 11 && s.lastMorning !== local.day;
+  if (s.rain || morningDue) {
+    const f = await forecast(s);
+    if (s.rain) {
+      const ahead = f.quarters.filter(q => q.t + 900 > now).slice(0, 5);
+      if (ahead.length) {
+        const wetNow = f.now > 0.05 || ahead[0].p >= WET;
+        const i = ahead.findIndex(q => q.p >= WET);
+        if (!wetNow && i >= 0 && ahead[i].t - now <= 3600 && now - (s.lastRain || 0) > 3 * 3600) {
+          const min = Math.max(5, Math.round((ahead[i].t - now) / 300) * 5);
+          out.push({ title: t(`مطر قريب في ${where}`, `Rain soon in ${where}`), body: t(`يبدأ المطر بعد نحو ${min} دقيقة.`, `Rain starts in about ${min} minutes.`), tag: 'rain' });
+          s.lastRain = now;
+        }
+      }
+    }
+    if (morningDue) {
+      const d = f.day, deg = v => Math.round(s.fahr ? v * 9 / 5 + 32 : v) + '°';
+      const wet = d.prob >= 40 || d.sum >= 1;
+      out.push({
+        title: t(`صباح الخير، طقس اليوم في ${where}`, `Good morning: today in ${where}`),
+        body: t(`العظمى ${deg(d.max)} والصغرى ${deg(d.min)}، واحتمال المطر ${d.prob}%.`, `High ${deg(d.max)}, low ${deg(d.min)}, ${d.prob}% chance of rain.`) +
+          (wet ? t(' خذ المظلة اليوم.', ' Take an umbrella today.') : ''),
+        tag: 'morning',
+      });
+      s.lastMorning = local.day;
+    }
+  }
+  if (s.pink) await pink(s, maps, now, where, t, out);
+  for (const msg of out) {
+    const r = await send(env, s.sub, msg);
+    if (r === 404 || r === 410) return true;
+  }
+  return false;
+}
+
+async function forecast(s) {
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${s.lat}&longitude=${s.lon}&current=precipitation` +
+    '&minutely_15=precipitation&forecast_minutely_15=8&past_minutely_15=1' +
+    '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum' +
+    '&forecast_days=1&timezone=auto&timeformat=unixtime';
+  const r = await fetch(u);
+  if (!r.ok) throw new Error('forecast ' + r.status);
+  const o = await r.json();
+  const m = o.minutely_15 || { time: [], precipitation: [] };
+  return {
+    now: (o.current && o.current.precipitation) || 0,
+    quarters: m.time.map((t, i) => ({ t, p: m.precipitation[i] || 0 })),
+    day: { max: o.daily.temperature_2m_max[0], min: o.daily.temperature_2m_min[0], prob: o.daily.precipitation_probability_max[0] || 0, sum: o.daily.precipitation_sum[0] || 0 },
+  };
+}
+
+// ---------- The pink band ----------
+const merc = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+
+async function loadMap(maps, res) {
+  if (maps[res] !== undefined) return maps[res];
+  maps[res] = null;
+  const r = await fetch(DATA + res + '/meta.json', { cf: { cacheTtl: 300 } });
+  if (!r.ok) return null;
+  const meta = await r.json();
+  if (!meta.files || !meta.files.precip_bin) return null;
+  maps[res] = { meta, bin: null };
+  return maps[res];
+}
+
+function rate(meta, code) {
+  const c = meta.codes.precip;
+  if (!code) return 0;
+  const f = code < 128 ? (code - 1) / 126 : (code - 128) / 127;
+  return f * f * c.top;
+}
+
+async function pink(s, maps, now, where, t, out) {
+  if (s.lon < 24 || s.lon > 50 || s.lat < 14 || s.lat > 42) return;
+  const m = await loadMap(maps, s.res || '0p1');
+  if (!m) return;
+  const { meta } = m;
+  const times = meta.times, step = times.length > 1 ? times[1] - times[0] : 10800;
+  const loc = s.lang === 'en' ? 'en-GB' : 'ar-u-nu-latn';
+  const window = at => {
+    const a = parts(at - step, s.tz, loc), b = parts(at, s.tz, loc), today = parts(now, s.tz), tom = parts(now + 86400, s.tz);
+    const day = a.day === today.day ? t('اليوم', 'today') : a.day === tom.day ? t('غداً', 'tomorrow') : t('يوم ', 'on ') + a.weekday;
+    return t(`${day} بين ${a.clock} و${b.clock}`, `${day} between ${a.clock} and ${b.clock}`);
+  };
+  if (meta.built !== s.pinkBuilt) {
+    if (!m.bin) {
+      const r = await fetch(DATA + (s.res || '0p1') + '/' + meta.files.precip_bin + '?' + encodeURIComponent(meta.built));
+      if (!r.ok) return;
+      m.bin = new Uint8Array(await r.arrayBuffer());
+    }
+    const { nx, ny } = meta, y0 = merc(meta.lat0), y1 = merc(meta.lat1);
+    const cell = (lon, lat) => {
+      const i = Math.round((lon - meta.lon0) / (meta.lon1 - meta.lon0) * (nx - 1));
+      const j = Math.round((y0 - merc(lat)) / (y0 - y1) * (ny - 1));
+      return i >= 0 && i < nx && j >= 0 && j < ny ? j * nx + i : -1;
+    };
+    const d = 0.08;
+    const spots = [[0, 0], [d, 0], [-d, 0], [0, d], [0, -d]].map(([dx, dy]) => cell(s.lon + dx, s.lat + dy)).filter(c => c >= 0);
+    let at = 0;
+    for (let k = 0; k < times.length && !at; k++) {
+      if (times[k] <= now) continue;
+      const v = Math.max(0, ...spots.map(c => rate(meta, m.bin[k * nx * ny + c])));
+      if (v >= PINK) at = times[k];
+    }
+    const old = s.pinkAt || 0;
+    if (!at && old) {
+      if (old - step > now) out.push({ title: t(`لم تعد المنطقة الزهرية متوقعة فوق ${where}`, `Pink band no longer expected over ${where}`), body: t(`آخر تحديث للخريطة لا يُظهر مطراً بهذه الشدة فوق ${where} في الأيام القادمة.`, `The latest map update shows no rain this heavy over ${where} in the coming days.`), tag: 'pink' });
+      s.pinkAt = 0; s.pinkSoon = 0;
+    } else if (at && (!old || old <= now)) {
+      out.push({ title: t(`المنطقة الزهرية قادمة إلى ${where}`, `Pink band coming to ${where}`), body: t(`تتوقع الخريطة مطراً متوسطاً أو أغزر (4 ملم في الساعة فأكثر) فوق ${where} ${window(at)}.`, `The map forecasts moderate or heavier rain (4 mm an hour or more) over ${where} ${window(at)}.`), tag: 'pink' });
+      s.pinkAt = at; s.pinkSoon = at - step - now <= 3 * 3600 ? at : 0;
+    } else if (at && Math.abs(at - old) >= step) {
+      const sooner = at < old;
+      out.push({ title: t(sooner ? `المنطقة الزهرية صارت أقرب إلى ${where}` : `تأخّر وصول المنطقة الزهرية إلى ${where}`, sooner ? `Pink band now sooner over ${where}` : `Pink band now later over ${where}`), body: t(`صار موعدها ${window(at)}، بدل ${window(old)}.`, `It is now due ${window(at)}, instead of ${window(old)}.`), tag: 'pink' });
+      s.pinkAt = at; s.pinkSoon = at - step - now <= 3 * 3600 ? at : 0;
+    }
+    s.pinkBuilt = meta.built;
+  }
+  const a = s.pinkAt || 0;
+  if (a > now && a - step - now <= 3 * 3600 && s.pinkSoon !== a) {
+    out.push({ title: t(`المنطقة الزهرية تقترب من ${where}`, `Pink band close to ${where}`), body: t(`مطر متوسط أو أغزر متوقع ${window(a)}.`, `Moderate or heavier rain is due ${window(a)}.`), tag: 'pink' });
+    s.pinkSoon = a;
+  }
+}
+
+// Day, hour, clock text and weekday in the phone's own time zone.
+function parts(sec, tz, loc = 'ar-u-nu-latn') {
+  const d = new Date(sec * 1000);
+  const get = (o, loc = 'en-CA') => new Intl.DateTimeFormat(loc, { timeZone: tz, ...o }).format(d);
+  return {
+    day: get({ year: 'numeric', month: '2-digit', day: '2-digit' }),
+    hour: +get({ hour: 'numeric', hourCycle: 'h23' }),
+    clock: get({ hour: 'numeric', hour12: true }, loc),
+    weekday: get({ weekday: 'long' }, loc),
+  };
+}
+
+// ---------- Web push: VAPID (RFC 8292) and message encryption (RFC 8291) ----------
+const enc = new TextEncoder();
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+const concat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+
+async function hash(s) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+  return [...h.slice(0, 16)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function vapid(env) {
+  let v = await env.SUBS.get('vapid', 'json');
+  if (!v) {
+    const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    v = { jwk: await crypto.subtle.exportKey('jwk', k.privateKey), pub: b64u(await crypto.subtle.exportKey('raw', k.publicKey)) };
+    await env.SUBS.put('vapid', JSON.stringify(v));
+  }
+  return v;
+}
+
+async function jwt(env, audience) {
+  const v = await vapid(env);
+  const key = await crypto.subtle.importKey('jwk', v.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const head = b64u(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const body = b64u(enc.encode(JSON.stringify({ aud: audience, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: SITE })));
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(head + '.' + body));
+  return { token: head + '.' + body + '.' + b64u(sig), pub: v.pub };
+}
+
+async function hkdf(salt, ikm, info, bytes) {
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, bytes * 8));
+}
+
+export async function encrypt(sub, text) {
+  const uaPub = unb64u(sub.keys.p256dh), auth = unb64u(sub.keys.auth);
+  const as = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey('raw', as.publicKey));
+  const ua = await crypto.subtle.importKey('raw', uaPub, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const secret = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: ua }, as.privateKey, 256));
+  const ikm = await hkdf(auth, secret, concat(enc.encode('WebPush: info\0'), uaPub, asPub), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 12);
+  const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, concat(enc.encode(text), new Uint8Array([2]))));
+  const head = new Uint8Array(21 + asPub.length);
+  head.set(salt, 0); new DataView(head.buffer).setUint32(16, 4096); head[20] = asPub.length; head.set(asPub, 21);
+  return concat(head, ct);
+}
+
+async function send(env, sub, msg) {
+  const u = new URL(sub.endpoint);
+  const { token, pub } = await jwt(env, u.origin);
+  const r = await fetch(sub.endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `vapid t=${token}, k=${pub}`, TTL: '21600', Urgency: msg.tag === 'morning' ? 'normal' : 'high',
+      'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream',
+    },
+    body: await encrypt(sub, JSON.stringify({ ...msg, url: SITE })),
+  });
+  return r.status;
+}

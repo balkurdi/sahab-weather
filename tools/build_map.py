@@ -4,6 +4,7 @@ For each resolution (0.25 and 0.1 degrees) it takes the newest IFS run and the e
 online, cuts out the region from Egypt to Iraq and from Turkey to Saudi Arabia, and writes:
   web/data/<res>/meta.json   grid, times and how to read the pictures
   web/data/<res>/<key>.png   one grey picture per field, frames side by side, one value per pixel
+  web/data/<res>/precip.bin  the rain codes again as raw bytes, [frame][row][column], for the push service
 
 Rows are spaced evenly on the map (Web Mercator), as the apps draw them.
 Run: python tools/build_map.py 0p25 0p1
@@ -208,12 +209,18 @@ def build(res_name):
         path = os.path.join(out, key + '.png')
         Image.fromarray(sheet, 'L').save(path, optimize=True)
         sizes[key] = os.path.getsize(path)
+    # Rain as plain bytes, frame after frame, row after row: the push service reads one place's values
+    # straight from it, with no picture to decode.
+    with open(os.path.join(out, 'precip.bin'), 'wb') as fp:
+        for a in fields['precip']:
+            fp.write(np.ascontiguousarray(a, np.uint8).tobytes())
+    sizes['precip_bin'] = os.path.getsize(os.path.join(out, 'precip.bin'))
     meta = {
         'source': 'ECMWF IFS open data, CC BY 4.0', 'res': res_name, 'km': 9 if res_name == '0p1' else 25,
         'run': newest.strftime('%Y-%m-%dT%H:%MZ'), 'built': dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'),
         'nx': region.nx, 'ny': region.ny, 'lon0': LON0, 'lon1': LON1, 'lat0': region.lats[0], 'lat1': region.lats[-1],
         'cols': COLS, 'times': [int(t.replace(tzinfo=dt.timezone.utc).timestamp()) for t in times],
-        'codes': CODES, 'files': {k: k + '.png' for k in fields}, 'bytes': sizes,
+        'codes': CODES, 'files': {**{k: k + '.png' for k in fields}, 'precip_bin': 'precip.bin'}, 'bytes': sizes,
     }
     with open(os.path.join(out, 'meta.json'), 'w') as fp:
         json.dump(meta, fp, separators=(',', ':'))

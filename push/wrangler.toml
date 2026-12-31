@@ -1,0 +1,12 @@
+# Sahab push service. Deployed by .github/workflows/push.yml with the account's own Cloudflare key.
+name = "sahab-push"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[[kv_namespaces]]
+binding = "SUBS"
+id = "KV_ID"

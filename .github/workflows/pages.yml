@@ -40,6 +40,15 @@ jobs:
           python tools/build_map.py 0p25 0p1
       - name: Keep the map data already online where none was built
         run: tools/keep_live_data.sh
+      - name: Point the page at the push service, once it is on Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "No Cloudflare key saved yet"; exit 0; }
+          sub=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty') || true
+          if [ -n "$sub" ]; then echo "{\"url\":\"https://sahab-push.$sub.workers.dev\"}" > web/push.json; cat web/push.json; else echo "No workers.dev address yet"; fi
       - run: du -sh web/data/* || true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
