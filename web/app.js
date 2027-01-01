@@ -995,8 +995,11 @@ function setTop(open) {
   if (open) topTimer = setTimeout(() => setTop(false), 20000);
   if (el.classList.contains('open') === open) return;
   el.classList.toggle('open', open);
+  topTitle();
   if (fc) render();
 }
+function topTitle() { $('weekCard').querySelector('h2').textContent = $('top2').classList.contains('open') ? S.tenDays : S.week7; }
+topTitle();
 for (const id of ['heroCard', 'weekCard']) $(id).addEventListener('click', () => setTop(true));
 $('tipsCard').onclick = () => dialog(`<h3>${esc(S.advice)}</h3><div class="advice">${adviceFull}</div>` + closeRow(), d => { $('closeD').onclick = () => d.close(); });
 
