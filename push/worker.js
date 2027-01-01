@@ -170,7 +170,7 @@ async function analysisData(lat, lon) {
   return { days: days.slice(0, day4 ? 4 : 3), day4 };
 }
 
-const STYLE = 'v2';   // a new writing style writes the day's analysis again, once per place
+const STYLE = 'v3';   // a new writing style writes the day's analysis again, once per place
 
 function analysisPrompt(data, name) {
   const n = data.days.length;
@@ -178,14 +178,16 @@ function analysisPrompt(data, name) {
 Place: ${name || 'the chosen place'}. Write about exactly ${n} days: today${n > 1 ? ', tomorrow' : ''}${n > 2 ? ', the day after' : ''}${n > 3 ? ', and a fourth day, included because a big change is coming that day' : ''}.
 Use only the forecast data below (temperatures in °C, rain in mm, wind in km/h, WMO weather codes: 0 clear, 1-3 partly cloudy to overcast, 45/48 fog, 51-57 drizzle, 61-67 rain, 71-77 snow, 80-82 showers, 85-86 snow showers, 95-99 thunderstorms). Never invent weather that is not in the data.
 How to write:
-- Short, easy sentences and everyday words. No technical terms (no "high and medium clouds", "wind chill", "apparent temperature", "gusts of 23 km/h", "confidence"). Say "feels colder", "a bit windy", "a chance of rain".
-- Few numbers: give the day's high and the night's low, rounded. Mention wind or rain amounts only when they matter (strong wind, real rain, snow, fog).
-- Say what the day feels like and what it means for plans: going out, school run, a walk, drying laundry, driving at night.
-- End each day with one short, friendly tip (what to wear, take an umbrella, good day for a walk, take care on the roads).
+- Arabic: write in easy, friendly Jordanian Arabic, the light "white" dialect people use with each other in Amman (for example: الجو بارد، خذ جاكيتك معك؛ الصبح برد والظهر بيدفى شوي؛ بالليل بتنزل الحرارة كثير؛ يوم حلو للمشي؛ انتبهوا عالطرق). Keep it clear for every Arab reader: no heavy slang, no rude words, and spell words normally.
+- English: friendly, natural everyday English, like a local presenter chatting.
+- Short sentences and everyday words. No technical terms (no "high and medium clouds", "wind chill", "apparent temperature", exact gust speeds, "confidence"). Say "feels colder", "a bit windy", "a chance of rain".
+- Few numbers: the day's high and the night's low, rounded. Mention wind or rain amounts only when they matter (strong wind, real rain, snow, fog).
+- For each day say how the morning, the afternoon and the evening will feel, what it means for plans (school run, work, going out, a walk, laundry, driving at night), and anything to watch for on the roads or outdoors.
+- End each day with one or two short, friendly tips (what to wear, umbrella, good time for a walk, take care on the roads, keep the heater ready).
 - Warm and light, never dramatic, no exaggeration, no emoji.
-- 2 to 4 sentences per day, about 40-60 words.
-Start each day on its own line with its name and a colon (Arabic: اليوم، غداً، then the weekday name; English: Today, Tomorrow, then the weekday). Plain text, no markdown, no bullets.
-Return JSON with "ar": the note in simple, warm Modern Standard Arabic that sounds natural to people in Jordan and the Levant (light and friendly, not heavy dialect, not stiff or formal), and "en": the same note in friendly, plain English.
+- 4 to 6 short sentences per day, about 60-90 words.
+Start each day on its own line with its name and a colon (Arabic: اليوم، بكرا، then the weekday name; English: Today, Tomorrow, then the weekday). Plain text, no markdown, no bullets.
+Return JSON with "ar": the note in the friendly Jordanian Arabic described above, and "en": the same note in friendly, plain English.
 Data:
 ${JSON.stringify(data.days)}`;
 }
