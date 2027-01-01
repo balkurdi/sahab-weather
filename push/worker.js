@@ -29,7 +29,7 @@ export default {
       // What happened lately, for checking: times, push service hosts and answers only.
       if (req.method === 'GET' && path === '/status') {
         const list = await env.SUBS.list({ prefix: 'sub:' });
-        return json({ phones: list.keys.length, log: (await env.SUBS.get('log', 'json')) || [] });
+        return json({ phones: list.keys.length, analysisSpend: +(await env.SUBS.get('anspend:' + new Date().toISOString().slice(0, 7)) || 0), log: (await env.SUBS.get('log', 'json')) || [] });
       }
       // The forecaster's analysis for today and the next two days, written once a day per place.
       if (req.method === 'GET' && path === '/analysis') {
@@ -101,7 +101,11 @@ async function run(env) {
 // ---------- Forecaster's analysis (Google Gemini, free tier): once a day per place, kept in KV ----------
 // Only forecast numbers and the place name go to Google. The key is the GEMINI_API_KEY secret.
 const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
-const DAILY_CAP = 10;   // new analyses a day for the whole service: one per place, at most ten places, so the paid key stays at cents
+const DAILY_CAP = 4;    // new analyses a day for the whole service: one per place, at most four places
+// A hard limit of 5 dollars a month: the cost of each answer is added up from Google's token counts
+// and prices, and no new analysis is written for the rest of the month once it nears the limit.
+const MONTH_LIMIT = 5, MONTH_STOP = 4.8;
+const PRICE = { 'gemini-3.8-flash': [1.5, 7.5], 'gemini-3.5-flash-lite': [0.3, 2.5] };  // dollars per million tokens in, out
 
 function okTz(tz) { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch (_) { return false; } }
 
@@ -117,6 +121,8 @@ async function analysis(env, lat, lon, tz, name) {
   const capKey = 'ancap:' + new Date().toISOString().slice(0, 10);
   const used = +(await env.SUBS.get(capKey) || 0);
   if (used >= DAILY_CAP) return { error: 'busy' };
+  const monthKey = 'anspend:' + new Date().toISOString().slice(0, 7);
+  if (+(await env.SUBS.get(monthKey) || 0) >= MONTH_STOP) return { error: 'budget' };
   await env.SUBS.put(capKey, String(used + 1), { expirationTtl: 172800 });
   const data = await analysisData(la, lo);
   const out = await gemini(env, analysisPrompt(data, String(name).slice(0, 60)));
@@ -194,7 +200,13 @@ async function gemini(env, prompt) {
     const o = await r.json();
     const text = (((o.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
     const u = o.usageMetadata || {};
-    try { await note(env, { at: new Date().toISOString(), what: 'analysis', model, in: u.promptTokenCount || 0, out: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) }); } catch (_) { }
+    const tin = u.promptTokenCount || 0, tout = (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0);
+    const [pi, po] = PRICE[model] || [1.5, 7.5];
+    const cost = tin || tout ? (tin * pi + tout * po) / 1e6 : 0.06;   // no counts: assume a high figure
+    const monthKey = 'anspend:' + new Date().toISOString().slice(0, 7);
+    const spent = +(await env.SUBS.get(monthKey) || 0) + cost;
+    await env.SUBS.put(monthKey, spent.toFixed(4), { expirationTtl: 40 * 86400 });
+    try { await note(env, { at: new Date().toISOString(), what: 'analysis', model, in: tin, out: tout, cost: +cost.toFixed(4), month: +spent.toFixed(3) }); } catch (_) { }
     try { const j = JSON.parse(text); if (j.ar && j.en) return { ar: String(j.ar), en: String(j.en), model }; } catch (_) { }
     last = model + ' bad answer';
   }
