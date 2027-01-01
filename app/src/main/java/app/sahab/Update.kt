@@ -52,7 +52,7 @@ object Update {
 
     fun offer(act: Activity, n: Int) {
         AlertDialog.Builder(act)
-            .setTitle(L.t("نسخة جديدة من سحاب", "A new version of Sahab"))
+            .setTitle(L.t("نسخة جديدة من سُحُب", "A new version of Sohob"))
             .setMessage(L.t("النسخة رقم $n متوفرة، وعندك رقم ${current(act)}. يبقى مكانك وإعداداتك كما هي.",
                 "Build $n is ready; you have build ${current(act)}. Your places and settings stay as they are."))
             .setPositiveButton(L.t("تحديث الآن", "Update now")) { _, _ -> download(act) }
@@ -62,7 +62,7 @@ object Update {
 
     private fun download(act: Activity) {
         if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(act, L.t("اسمح لسحاب بتثبيت التحديثات، ثم ارجع واضغط تحديث من جديد.", "Allow Sahab to install updates, then come back and tap Update again."), Toast.LENGTH_LONG).show()
+            Toast.makeText(act, L.t("اسمح لسُحُب بتثبيت التحديثات، ثم ارجع واضغط تحديث من جديد.", "Allow Sohob to install updates, then come back and tap Update again."), Toast.LENGTH_LONG).show()
             act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + act.packageName)))
             return
         }

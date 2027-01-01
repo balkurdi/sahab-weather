@@ -1,6 +1,6 @@
 // Sahab's offline helper: keeps the page's own files and fonts on the phone, so the page opens
 // at once and without internet. Weather, radar and map tiles always come from the network.
-const CACHE = 'sahab-v11';
+const CACHE = 'sahab-v12';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'i18n.js', 'lib/leaflet.js', 'lib/leaflet.css',
   'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const FONTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
@@ -42,7 +42,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let m = {};
   try { m = e.data ? e.data.json() : {}; } catch (_) { m = { body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(m.title || 'سحاب', {
+  e.waitUntil(self.registration.showNotification(m.title || 'سُحُب', {
     body: m.body || '', tag: m.tag || 'sahab', icon: 'icon-192.png', badge: 'icon-192.png', data: { url: m.url || './' },
   }));
 });

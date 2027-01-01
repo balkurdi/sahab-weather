@@ -13,7 +13,7 @@
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher"
-        android:label="سحاب"
+        android:label="سُحُب"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
@@ -46,7 +46,7 @@
         <receiver
             android:name=".WeatherWidget"
             android:exported="false"
-            android:label="سحاب">
+            android:label="سُحُب">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

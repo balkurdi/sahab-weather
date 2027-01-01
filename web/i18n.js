@@ -2,7 +2,7 @@
 // Words shown in the app, in Arabic and English.
 const SAHAB_TEXT = {
   ar: {
-    appName: 'سحاب',
+    appName: 'سُحُب',
     amman: 'عمّان',
     myLocation: 'موقعي',
     myLocationNow: 'موقعي الحالي',
@@ -73,7 +73,7 @@ const SAHAB_TEXT = {
     about: 'حول البرنامج والمصادر',
     aboutText: 'تطبيق طقس شخصي. التوقعات من Open-Meteo (CC BY 4.0)، ونموذج ECMWF على الخريطة، وجودة الهواء من Open-Meteo، والرادار من RainViewer (آخر ساعتين، تغطية محدودة في المنطقة)، وصور الغيوم من أقمار Meteosat التابعة لـ EUMETSAT للاستخدام الشخصي، والخريطة وأسماء الأماكن © OpenStreetMap contributors.',
     aboutNote: 'في الأردن، المطر كل ربع ساعة تقدير محسوب من التوقعات الساعية، وليس قياساً مباشراً.',
-    aboutCount: 'عند كل فتح يُرسل سحاب عدّاً بلا هوية إلى GoatCounter، يُعرف منه البلد ونوع الجهاز فقط. البلد يؤخذ من موقع الهاتف إن سمحت به، ولا تُرسل المدينة ولا الإحداثيات ولا سجلّ الفحوص.',
+    aboutCount: 'عند كل فتح يُرسل سُحُب عدّاً بلا هوية إلى GoatCounter، يُعرف منه البلد ونوع الجهاز فقط. البلد يؤخذ من موقع الهاتف إن سمحت به، ولا تُرسل المدينة ولا الإحداثيات ولا سجلّ الفحوص.',
     historyEmpty: 'لم يُسجَّل أي فحص بعد.',
     historyNote: 'يُحفظ السجلّ على هذا الهاتف فقط. متصفح الآيفون لا يخبر الصفحات بطراز الهاتف بالضبط.',
     shareVideo: 'مشاركة فيديو الخريطة', videoWait: 'انتظر حتى تظهر الخريطة، ثم جرّب مرة أخرى.', recording: 'أسجّل الفيديو…', videoReady: 'فيديو الخريطة جاهز', saveVideo: 'حفظ', videoUnsupported: 'هذا المتصفح لا يسجّل الفيديو. حدّث النظام ثم جرّب مرة أخرى.', videoFailed: 'لم أستطع صنع الفيديو هذه المرة. جرّب مرة أخرى.',
@@ -115,7 +115,7 @@ const SAHAB_TEXT = {
     low: 'منخفض', medium: 'متوسط', high: 'عالٍ', veryHigh: 'عالٍ جداً', dense: 'كثيف',
   },
   en: {
-    appName: 'Sahab',
+    appName: 'Sohob',
     amman: 'Amman',
     myLocation: 'My location',
     myLocationNow: 'My current location',
@@ -186,7 +186,7 @@ const SAHAB_TEXT = {
     about: 'About and sources',
     aboutText: 'A personal weather app. Forecasts from Open-Meteo (CC BY 4.0), the ECMWF model on the map, air quality from Open-Meteo, radar from RainViewer (last two hours, limited coverage in the region), cloud pictures from EUMETSAT Meteosat satellites for personal use, and the map and place names © OpenStreetMap contributors.',
     aboutNote: 'In Jordan, rain every 15 minutes is estimated from the hourly forecast, not measured.',
-    aboutCount: 'Each time it opens, Sahab sends an anonymous count to GoatCounter that shows only the country and the device type. The country comes from the phone’s location if you allow it; the town, the coordinates and your check history are never sent.',
+    aboutCount: 'Each time it opens, Sohob sends an anonymous count to GoatCounter that shows only the country and the device type. The country comes from the phone’s location if you allow it; the town, the coordinates and your check history are never sent.',
     historyEmpty: 'No checks recorded yet.',
     historyNote: 'The history is kept on this phone only. The iPhone browser does not tell web pages the exact phone model.',
     shareVideo: 'Share map video', videoWait: 'Wait for the map to load, then try again.', recording: 'Recording…', videoReady: 'Map video ready', saveVideo: 'Save', videoUnsupported: 'This browser can’t record video. Update the system and try again.', videoFailed: 'Couldn’t make the video this time. Try again.',

@@ -836,7 +836,7 @@ function menuDialog() {
       nav('mHistory', 'ok', T.green, S.history, ''),
       nav('mRefresh', 'rain', T.teal, S.refreshNow, ''),
     ]) +
-    group(t('المزيد', 'More'), [nav('mAbout', 'ok', T.violet, t('حول سحاب والمصادر', 'About Sahab and sources'), '')]) + '</div>';
+    group(t('المزيد', 'More'), [nav('mAbout', 'ok', T.violet, t('حول سُحُب والمصادر', 'About Sohob and sources'), '')]) + '</div>';
   dialog(html, d => {
     $('closeD').onclick = () => d.close();
     const pick = (id, fn) => $(id).querySelectorAll('button').forEach(b => b.onclick = () => {
@@ -909,7 +909,7 @@ function pushNoteText(k) {
   return {
     unavailable: t('التنبيهات على هذه الصفحة لم تُفعَّل بعد.', 'Alerts on this page are not set up yet.'),
     home: t('أضف الصفحة إلى الشاشة الرئيسية، ثم افتحها من أيقونتها لتعمل التنبيهات.', 'Add this page to the Home Screen, then open it from its icon for alerts to work.'),
-    blocked: t('الإشعارات ممنوعة لهذه الصفحة. اسمح بها من الإعدادات > الإشعارات > سحاب.', 'Notifications are blocked for this page. Allow them in Settings > Notifications > Sahab.'),
+    blocked: t('الإشعارات ممنوعة لهذه الصفحة. اسمح بها من الإعدادات > الإشعارات > سُحُب.', 'Notifications are blocked for this page. Allow them in Settings > Notifications > Sohob.'),
     on: t('التنبيهات تعمل على هذا الهاتف.', 'Alerts are on for this phone.'),
     off: t('التنبيهات متوقفة.', 'Alerts are off.'),
     busy: t('لحظة…', 'One moment…'),

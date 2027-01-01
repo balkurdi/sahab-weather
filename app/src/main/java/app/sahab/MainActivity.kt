@@ -781,7 +781,7 @@ class MainActivity : Activity() {
             b.setItems(rows.toTypedArray()) { _, i -> MapActivity.open(this, list[i].lat, list[i].lon) }
             b.setPositiveButton(L.t("مشاركة", "Share")) { _, _ ->
                 // Only on a press of Share: the phone's own share sheet, where the person picks where it goes.
-                val text = L.t("سجلّ فحوص الطقس من سحاب", "Weather check history from Sahab") + "\n\n" + list.joinToString("\n") { checkLine(it) }
+                val text = L.t("سجلّ فحوص الطقس من سُحُب", "Weather check history from Sohob") + "\n\n" + list.joinToString("\n") { checkLine(it) }
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                 startActivity(Intent.createChooser(send, L.t("مشاركة", "Share")))
             }
@@ -1086,7 +1086,7 @@ class MainActivity : Activity() {
         group(L.t("المزيد", "More"), listOf(
             nav("sun", amber, L.t("مفتاح خريطة CARTO", "CARTO map key"), if (prefs.cartoKey.isEmpty()) L.t("اختياري", "optional") else "✓") { cartoDialog() },
             nav("share", teal, L.t("البحث عن نسخة جديدة", "Check for a new version"), L.t("رقم ", "build ") + Update.current(this)) { Update.check(this, true) },
-            nav("ok", violet, L.t("حول سحاب والمصادر", "About Sahab and sources"), "") { about() },
+            nav("ok", violet, L.t("حول سُحُب والمصادر", "About Sohob and sources"), "") { about() },
         ))
         d.setContentView(sc)
         d.window?.let {
@@ -1136,7 +1136,7 @@ class MainActivity : Activity() {
 
     private fun about() {
         AlertDialog.Builder(this)
-                    .setTitle(L.t("سحاب", "Sahab"))
+                    .setTitle(L.t("سُحُب", "Sohob"))
                     .setMessage(
                         L.t(
                             "برنامج طقس شخصي.\n\n" +
@@ -1146,7 +1146,7 @@ class MainActivity : Activity() {
                                 "• الخريطة: © OpenStreetMap contributors، وCARTO إن أضفت مفتاحها.\n" +
                                 "• أسماء الأماكن من خدمة الخرائط في الهاتف.\n" +
                                 "• سجلّ الفحوص محفوظ على هذا الهاتف فقط، ولا يُرسل إلا حين تضغط مشاركة.\n" +
-                                (if (Counter.CODE.isEmpty()) "" else "• عند كل فتح يُرسل سحاب عدّاً بلا هوية إلى GoatCounter، يُعرف منه البلد ونوع الجهاز فقط. البلد يؤخذ من موقع الهاتف إن سمحت به، ولا تُرسل المدينة ولا الإحداثيات ولا سجلّ الفحوص.\n") +
+                                (if (Counter.CODE.isEmpty()) "" else "• عند كل فتح يُرسل سُحُب عدّاً بلا هوية إلى GoatCounter، يُعرف منه البلد ونوع الجهاز فقط. البلد يؤخذ من موقع الهاتف إن سمحت به، ولا تُرسل المدينة ولا الإحداثيات ولا سجلّ الفحوص.\n") +
                                 "• تنبيه المطر يفحص كل نصف ساعة تقريباً.\n\n" +
                                 "الإصدار ",
                             "A personal weather app.\n\n" +
@@ -1156,7 +1156,7 @@ class MainActivity : Activity() {
                                 "• Map: © OpenStreetMap contributors, and CARTO if you add its key.\n" +
                                 "• Place names come from the phone's map service.\n" +
                                 "• The check history stays on this phone and is sent only when you press Share.\n" +
-                                (if (Counter.CODE.isEmpty()) "" else "• Each time it opens, Sahab sends an anonymous count to GoatCounter that shows only the country and the device type. The country comes from the phone's location if you allow it; the town, the coordinates and your check history are never sent.\n") +
+                                (if (Counter.CODE.isEmpty()) "" else "• Each time it opens, Sohob sends an anonymous count to GoatCounter that shows only the country and the device type. The country comes from the phone's location if you allow it; the town, the coordinates and your check history are never sent.\n") +
                                 "• The rain alert checks about every half hour.\n\n" +
                                 "Version ",
                         ) + packageManager.getPackageInfo(packageName, 0).versionName,

@@ -566,7 +566,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         c.drawRect(0f, 0f, w.toFloat(), fs * 2.6f, p)
         p.color = Palette.ON_DARK; p.textSize = fs
         p.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-        val title = L.t("سحاب", "Sahab") + " · " + layer
+        val title = L.t("سُحُب", "Sohob") + " · " + layer
         val time = timeText.text.toString()
         val base = fs * 1.3f - (p.descent() + p.ascent()) / 2
         p.textAlign = if (L.en) Paint.Align.LEFT else Paint.Align.RIGHT
@@ -591,7 +591,7 @@ class MapPanel(private val act: Activity, val inline: Boolean) : FrameLayout(act
         val send = Intent(Intent.ACTION_SEND)
             .setType("video/mp4")
             .putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_TEXT, L.t("سحاب", "Sahab") + " · " + layer)
+            .putExtra(Intent.EXTRA_TEXT, L.t("سُحُب", "Sohob") + " · " + layer)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = android.content.ClipData.newRawUri("", uri)
         val chooser = Intent.createChooser(send, L.t("مشاركة فيديو الخريطة", "Share map video")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

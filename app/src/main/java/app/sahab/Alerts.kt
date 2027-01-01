@@ -126,12 +126,12 @@ object Alerts {
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("update", L.t("تحديثات سحاب", "Sahab updates"), NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel("update", L.t("تحديثات سُحُب", "Sohob updates"), NotificationManager.IMPORTANCE_DEFAULT))
         val pi = PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java).putExtra("update", true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val body = L.t("النسخة رقم $n متوفرة. اضغط للتحديث.", "Build $n is ready. Tap to update.")
         nm.notify(16, Notification.Builder(ctx, "update").setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(L.t("نسخة جديدة من سحاب", "A new version of Sahab")).setContentText(body)
+            .setContentTitle(L.t("نسخة جديدة من سُحُب", "A new version of Sohob")).setContentText(body)
             .setContentIntent(pi).setAutoCancel(true).build())
         prefs.updateNotified = n
     }

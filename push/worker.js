@@ -62,7 +62,7 @@ export default {
         let sent = 0;
         if (body.test) {
           const ar = s.lang === 'ar';
-          sent = await send(env, s.sub, { title: ar ? 'سحاب' : 'Sahab', body: ar ? 'الإشعارات تعمل على هذا الهاتف.' : 'Notifications work on this phone.', tag: 'test' });
+          sent = await send(env, s.sub, { title: ar ? 'سُحُب' : 'Sohob', body: ar ? 'الإشعارات تعمل على هذا الهاتف.' : 'Notifications work on this phone.', tag: 'test' });
         }
         await note(env, { at: new Date().toISOString(), what: 'subscribe', host: new URL(sub.endpoint).hostname, test: !!body.test, sent });
         return json({ ok: true, sent });
@@ -101,7 +101,7 @@ async function run(env) {
 // ---------- Forecaster's analysis (Google Gemini, free tier): once a day per place, kept in KV ----------
 // Only forecast numbers and the place name go to Google. The key is the GEMINI_API_KEY secret.
 const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
-const DAILY_CAP = 60;   // new analyses a day for the whole service, far under the free quota
+const DAILY_CAP = 10;   // new analyses a day for the whole service: one per place, at most ten places, so the paid key stays at cents
 
 function okTz(tz) { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch (_) { return false; } }
 
@@ -193,6 +193,8 @@ async function gemini(env, prompt) {
     if (!r.ok) { last = model + ' ' + r.status; continue; }
     const o = await r.json();
     const text = (((o.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
+    const u = o.usageMetadata || {};
+    try { await note(env, { at: new Date().toISOString(), what: 'analysis', model, in: u.promptTokenCount || 0, out: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) }); } catch (_) { }
     try { const j = JSON.parse(text); if (j.ar && j.en) return { ar: String(j.ar), en: String(j.en), model }; } catch (_) { }
     last = model + ' bad answer';
   }
@@ -253,7 +255,7 @@ async function checkOne(env, s, maps) {
   if (s.pink) await pink(s, maps, now, where, t, out);
   // One check message after a fix to the service, so its answer from the push service shows in the log.
   if ((s.checked || 0) < 2) {
-    out.push({ title: t('سحاب', 'Sahab'), body: t('إشعار تجربة: الإشعارات تعمل على هذا الهاتف.', 'Test: notifications work on this phone.'), tag: 'test' });
+    out.push({ title: t('سُحُب', 'Sohob'), body: t('إشعار تجربة: الإشعارات تعمل على هذا الهاتف.', 'Test: notifications work on this phone.'), tag: 'test' });
     s.checked = 2;
   }
   for (const msg of out) {
