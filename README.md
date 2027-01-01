@@ -1,4 +1,4 @@
-# Sahab (سحاب)
+# Sohob (سُحُب)
 
 A personal Android weather app: rain over the next two hours in 15-minute steps, 48-hour timeline,
 10-day outlook, an animated map (past radar and forecast rain/temperature), rain alerts and a home-screen widget.

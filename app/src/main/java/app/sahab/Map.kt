@@ -379,7 +379,7 @@ class Grid(
         }
 
         // ---------- The wide map: Egypt to Iraq, Turkey to Saudi Arabia ----------
-        private const val DATA = "https://balkurdi.github.io/sahab-weather/data/"
+        private const val DATA = "https://balkurdi.github.io/sohob-weather/data/"
         val REGION_KEYS = setOf("precip", "cloud", "temp", "feel", "wind", "dew", "pres")
         fun inRegion(lon: Double, lat: Double) = lon in 24.0..50.0 && lat in 14.0..42.0
 

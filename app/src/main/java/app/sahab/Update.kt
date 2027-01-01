@@ -18,8 +18,8 @@ import java.io.File
  * "Sahab build N", and N is also the app's version code, so a higher N means a newer app.
  */
 object Update {
-    private const val API = "https://api.github.com/repos/balkurdi/sahab-weather/releases/tags/latest"
-    private const val APK = "https://github.com/balkurdi/sahab-weather/releases/download/latest/Sahab.apk"
+    private const val API = "https://api.github.com/repos/balkurdi/sohob-weather/releases/tags/latest"
+    private const val APK = "https://github.com/balkurdi/sohob-weather/releases/download/latest/Sohob.apk"
 
     fun current(ctx: Context): Int =
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else @Suppress("DEPRECATION") it.versionCode }
@@ -72,7 +72,7 @@ object Update {
             val file = try {
                 val dir = File(act.cacheDir, "share").apply { mkdirs() }
                 dir.listFiles()?.filter { it.name.endsWith(".apk") }?.forEach { it.delete() }
-                File(dir, "Sahab-update.apk").also { it.writeBytes(Net.get(APK, 120000)) }
+                File(dir, "Sohob-update.apk").also { it.writeBytes(Net.get(APK, 120000)) }
             } catch (e: Exception) { null }
             ui.post {
                 if (file == null) {

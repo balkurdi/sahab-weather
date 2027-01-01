@@ -2,7 +2,7 @@
 # Copies the map data now on the live site into web/data for each resolution that was not built
 # in this run, so a deploy never loses it.
 set -u
-site="https://balkurdi.github.io/sahab-weather/data"
+site="https://balkurdi.github.io/sohob-weather/data"
 for res in 0p25 0p1; do
   if [ -f "web/data/$res/meta.json" ] && ! grep -qx "$res" web/data/failed.txt 2>/dev/null; then continue; fi
   mkdir -p "web/data/$res"

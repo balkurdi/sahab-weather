@@ -69,7 +69,7 @@ object Counter {
                 c.setRequestProperty("User-Agent", ua)
                 c.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
                 c.setRequestProperty("Accept-Language", if (L.en) "en-US,en;q=0.9" else "ar-JO,ar;q=0.9,en;q=0.8")
-                c.setRequestProperty("Referer", "https://balkurdi.github.io/sahab-weather/")
+                c.setRequestProperty("Referer", "https://balkurdi.github.io/sohob-weather/")
                 c.inputStream.use { it.readBytes() }
                 c.disconnect()
             } catch (e: Exception) {

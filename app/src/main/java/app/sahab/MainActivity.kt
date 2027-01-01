@@ -659,7 +659,7 @@ class MainActivity : Activity() {
         val name = prefs.place().name
         Thread {
             try {
-                val cfg = org.json.JSONObject(String(Net.get("https://balkurdi.github.io/sahab-weather/push.json")))
+                val cfg = org.json.JSONObject(String(Net.get("https://balkurdi.github.io/sohob-weather/push.json")))
                 val base = cfg.optString("url")
                 if (base.isNotEmpty()) {
                     val q = "lat=" + f.lat + "&lon=" + f.lon + "&tz=" + java.net.URLEncoder.encode(f.tz.id, "UTF-8") +

@@ -9,7 +9,7 @@
 // Each phone's subscription is kept in KV under "sub:<hash of its push address>".
 
 const ORIGIN = 'https://balkurdi.github.io';
-const SITE = ORIGIN + '/sahab-weather/';
+const SITE = ORIGIN + '/sohob-weather/';
 const DATA = SITE + 'data/';
 const PINK = 4;           // mm an hour
 const WET = 0.05;         // mm in 15 minutes, as in the app
