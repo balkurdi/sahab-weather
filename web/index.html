@@ -26,7 +26,8 @@
   </header>
   <p id="updated" class="foot">…</p>
 
-  <section class="hero card">
+  <div id="top2" class="top2">
+  <section class="hero card" id="heroCard">
     <canvas id="skyLayer" aria-hidden="true"></canvas>
     <div class="heroMain">
       <div>
@@ -37,8 +38,15 @@
       <canvas id="sym" width="178" height="178"></canvas>
     </div>
     <div id="alerts" class="alerts"></div>
+    <div id="hilo" class="hilo"></div>
     <p id="checked" class="checked"></p>
   </section>
+  <section class="card week7" id="weekCard">
+    <h2 data-t="tenDays"></h2>
+    <p id="week" class="sub"></p>
+    <div id="days"></div>
+  </section>
+  </div>
 
   <section id="mapView" class="inline light">
     <div id="map"></div>
@@ -73,7 +81,7 @@
     </div>
   </section>
 
-  <section class="card">
+  <section class="card tipsCard" id="tipsCard">
     <h2 data-t="advice"></h2>
     <div id="advice" class="advice"></div>
   </section>
@@ -90,11 +98,6 @@
   <section class="card">
     <p id="today" class="lead"></p>
     <div class="hscroll"><canvas id="hourly"></canvas></div>
-  </section>
-  <section class="card">
-    <h2 data-t="tenDays"></h2>
-    <p id="week" class="sub"></p>
-    <div id="days"></div>
   </section>
   <section class="card">
     <h2 data-t="sunTitle"></h2>

@@ -156,3 +156,35 @@ dialog.sheet{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:
 
 #shareBtn svg{width:22px;height:22px}
 #shareBtn.busy{opacity:.55}
+
+/* Top of the page: today's box and seven days side by side; a tap opens both in full, and they close again after a while. */
+.top2{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3);align-items:stretch}
+.top2>.card{margin:0;cursor:pointer}
+.top2:not(.open) .hero{padding:var(--s3)}
+.top2:not(.open) .heroMain{grid-template-columns:1fr;gap:0}
+.top2:not(.open) .big{font-size:54px;letter-spacing:-1px}
+.top2:not(.open) .cond{font-size:16px;margin-top:2px}
+.top2:not(.open) #sym{position:absolute;top:var(--s2);inset-inline-end:var(--s2);max-width:58px}
+.top2:not(.open) #feel,.top2:not(.open) .checked,.top2:not(.open) .alert span,.top2:not(.open) .alert.calm{display:none}
+.top2:not(.open) .alerts{flex-direction:row;flex-wrap:wrap;margin-top:var(--s2)}
+.top2:not(.open) .alert{padding:4px;border-radius:50%}
+.top2:not(.open) .alert svg{width:24px;height:24px}
+.hilo{font-size:15px;font-weight:600;margin-top:var(--s1);opacity:.9}
+.top2.open .hilo{display:none}
+.top2:not(.open) .week7{padding:var(--s3)}
+.top2:not(.open) .week7 h2{font-size:14px;margin:0 0 var(--s1)}
+.top2:not(.open) #week{display:none}
+.top2:not(.open) .day{grid-template-columns:1fr 22px auto auto;gap:6px;padding:3px 0;font-size:14px;border-top:0}
+.top2:not(.open) .day:nth-child(n+8),.top2:not(.open) .day .bar,.top2:not(.open) .day .rain,.top2:not(.open) .dayMore{display:none}
+.top2:not(.open) .day canvas{width:22px;height:22px}
+.top2:not(.open) .day .nm .l,.top2.open .day .nm .s{display:none}
+.top2:not(.open) .day .mn{order:5}
+.top2.open{grid-template-columns:1fr}
+.top2.open>.card{cursor:default}
+/* Today's tips: small icons; a tap shows them in full. */
+.tipsCard{cursor:pointer}
+.tipIcons{display:flex;gap:var(--s2);flex-wrap:wrap}
+.tipIcons i{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--page)}
+.tipIcons i svg{width:28px;height:28px}
+.tipIcons i.red{background:#ffdede;color:#c0392b}
+.tipIcons .more{align-self:center;color:var(--dim);font-size:13px;margin-inline-start:auto}

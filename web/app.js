@@ -253,6 +253,7 @@ function render() {
   $('cond').textContent = WMO[f.cur.code] || '';
   const d0 = f.days[0];
   $('feel').textContent = S.feelLine(deg(f.cur.feel), deg(d0.max), deg(d0.min));
+  $('hilo').textContent = '↑' + deg(d0.max) + '  ↓' + deg(d0.min);
   live.kind = kind(f.cur.code); live.day = f.cur.day;
   drawSymbol($('sym'), live.kind, live.day, MOVE ? nowSec() : -1);
   skyTheme(kind(f.cur.code), f.cur.day, f.cur.temp);
@@ -533,6 +534,7 @@ function renderAlerts(f) {
 }
 
 // ---------- Advice: clothes, umbrella, sunscreen ----------
+let adviceFull = '';
 function renderAdvice(f, now) {
   const next = f.hours.filter(h => h.t + 3600 > now).slice(0, 12);
   const feels = next.map(h => h.feel).filter(v => !isNaN(v));
@@ -550,7 +552,9 @@ function renderAdvice(f, now) {
     { icon: 'umbrella', red: wet, title: wet ? S.umbrellaYes(prob) : S.umbrellaNo, sub: sum >= 0.1 ? sum.toFixed(1) + ' ' + S.mm : '' },
     { icon: 'sun', red: uv >= 3, title: uv >= 3 ? S.sunYes(r0(uv)) : S.sunNo, sub: '' },
   ];
-  $('advice').innerHTML = tiles.map(t => `<div class="tip${t.red ? ' red' : ''}"><i>${ICON[t.icon]}</i><div><b>${esc(t.title)}</b>${t.sub ? `<span>${esc(t.sub)}</span>` : ''}</div></div>`).join('');
+  adviceFull = tiles.map(t => `<div class="tip${t.red ? ' red' : ''}"><i>${ICON[t.icon]}</i><div><b>${esc(t.title)}</b>${t.sub ? `<span>${esc(t.sub)}</span>` : ''}</div></div>`).join('');
+  $('advice').innerHTML = `<div class="tipIcons">` + tiles.map(t => `<i class="${t.red ? 'red' : ''}" title="${esc(t.title)}">${ICON[t.icon]}</i>`).join('') +
+    `<span class="more">${esc(LANG === 'ar' ? 'اضغط للتفاصيل' : 'Tap for details')}</span></div>`;
 }
 
 function fitCanvas(cv, w, h) {
@@ -640,12 +644,14 @@ function renderDays(f) {
     const a = (d.min - lo) / (hi - lo) * 100, b = (d.max - lo) / (hi - lo) * 100;
     const c1 = C.tempSolid(d.min), c2 = C.tempSolid(d.max);
     const name = i === 0 ? S.today : fmtTime(d.t, f.tz, { weekday: 'long' });
-    return `<div class="day" data-i="${i}"><span>${esc(name)}</span><canvas width="68" height="68" data-k="${kind(d.code)}"></canvas>` +
-      `<span class="dim">${deg(d.min)}</span><div class="bar"><i style="inset-inline-start:${a}%;inset-inline-end:${100 - b}%;background:linear-gradient(to ${RTL ? 'left' : 'right'},rgb(${c1.slice(0, 3)}),rgb(${c2.slice(0, 3)}))"></i></div>` +
+    const short = i === 0 ? S.today : fmtTime(d.t, f.tz, { weekday: 'short' });
+    return `<div class="day" data-i="${i}"><span class="nm"><b class="l">${esc(name)}</b><b class="s">${esc(short)}</b></span><canvas width="68" height="68" data-k="${kind(d.code)}"></canvas>` +
+      `<span class="dim mn">${deg(d.min)}</span><div class="bar"><i style="inset-inline-start:${a}%;inset-inline-end:${100 - b}%;background:linear-gradient(to ${RTL ? 'left' : 'right'},rgb(${c1.slice(0, 3)}),rgb(${c2.slice(0, 3)}))"></i></div>` +
       `<span>${deg(d.max)}</span>${d.prob >= 20 ? `<span class="rain" style="grid-column:2">${d.prob}%</span>` : ''}</div>`;
   }).join('');
   document.querySelectorAll('#days canvas').forEach(cv => drawSymbol(cv, cv.dataset.k, true));
   document.querySelectorAll('#days .day').forEach(el => el.onclick = () => {
+    if (!$('top2').classList.contains('open')) return;
     const open = el.querySelector('.dayMore');
     if (open) { open.remove(); return; }
     const d = f.days[+el.dataset.i];
@@ -948,6 +954,19 @@ function pushFollow(p) {
   if (store.get('pushSent', null) === JSON.stringify(info)) return;
   pushSync(false).catch(() => { });
 }
+
+// ---------- Top boxes and tips: small at rest, in full on a tap ----------
+let topTimer = 0;
+function setTop(open) {
+  const el = $('top2');
+  clearTimeout(topTimer);
+  if (open) topTimer = setTimeout(() => setTop(false), 20000);
+  if (el.classList.contains('open') === open) return;
+  el.classList.toggle('open', open);
+  if (fc) render();
+}
+for (const id of ['heroCard', 'weekCard']) $(id).addEventListener('click', () => setTop(true));
+$('tipsCard').onclick = () => dialog(`<h3>${esc(S.advice)}</h3><div class="advice">${adviceFull}</div>` + closeRow(), d => { $('closeD').onclick = () => d.close(); });
 
 // ---------- Map ----------
 const STEPS = 20;
