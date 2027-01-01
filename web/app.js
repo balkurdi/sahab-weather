@@ -1677,7 +1677,12 @@ $('menuBtn').setAttribute('aria-label', S.appName);
 $('updated').onclick = refresh;
 $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
 window.addEventListener('resize', () => { if (fc) render(); if (map) { drawLegend(); drawTicks(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && fc && Date.now() - fc.fetched > 20 * 60000) refresh(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (fc && Date.now() - fc.fetched > 10 * 60000) refresh();
+  // An app opened from the Home Screen stays in memory: ask for a new version each time it comes back.
+  if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => { });
+});
 initMap();
 countVisit();
 if (location.hash === '#map') { history.replaceState(null, '', location.pathname); setFull(true); }
@@ -1692,7 +1697,13 @@ try {
 } catch (e) { fc = null; }
 refresh();
 // Keep the page's own files on the phone, so it opens without internet.
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator) {
+  // When a new version takes over, load it at once instead of on the next opening.
+  const hadOne = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadOne && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => { });
+}
 
 // ---------- Map video ----------
 // Sahab: a short video of the map as it plays, to send on WhatsApp or any other app.
