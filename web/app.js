@@ -816,6 +816,7 @@ function menuDialog() {
     group(t('التنبيهات', 'Alerts'), [
       seg('sRain', 'rain', T.blue, t('تنبيه المطر قبل وصوله', 'Rain alert before it arrives'), [t('إيقاف', 'Off'), t('تشغيل', 'On')], pushPrefs().rain ? 1 : 0),
       seg('sPink', 'storm', T.rose, t('تنبيه المنطقة الزهرية (مطر غزير)', 'Pink band alert (heavy rain)'), [t('إيقاف', 'Off'), t('تشغيل', 'On')], pushPrefs().pink ? 1 : 0),
+      seg('sDrop', 'heat', T.violet, t('تنبيه هبوط الحرارة غداً', 'Alert for a big drop tomorrow'), [t('إيقاف', 'Off'), ...(FAHR ? ['7°', '11°', '14°'] : ['4°', '6°', '8°'])], [0, 4, 6, 8].indexOf(pushPrefs().drop)),
       seg('sMorning', 'sun', T.amber, t('ملخص الصباح', 'Morning summary'), [t('إيقاف', 'Off'), '6:00', '7:00', '8:00'], [0, 6, 7, 8].indexOf(pushPrefs().morning)),
     ]) + `<p class="foot" id="pushNote"></p>` +
     group(t('المظهر', 'Look'), [seg('sLang', 'ok', T.violet, t('اللغة', 'Language'), ['العربية', 'English'], AR ? 0 : 1)]) +
@@ -846,7 +847,7 @@ function menuDialog() {
     const setPush = (field, value) => async () => {
       const was = pushPrefs();
       const want = { ...was, [field]: value };
-      const turningOn = (want.rain || want.pink || want.morning > 0) && !(was.rain || was.pink || was.morning > 0);
+      const turningOn = (want.rain || want.pink || want.morning > 0 || want.drop > 0) && !(was.rain || was.pink || was.morning > 0 || was.drop > 0);
       const st = await pushState();
       if (st === 'unavailable' || st === 'home') { note(st); return; }
       // The phone asks for permission only from a tap, so this comes first.
@@ -858,11 +859,12 @@ function menuDialog() {
     pick('sRain', i => setPush('rain', i === 1)());
     pick('sPink', i => setPush('pink', i === 1)());
     pick('sMorning', i => setPush('morning', [0, 6, 7, 8][i])());
+    pick('sDrop', i => setPush('drop', [0, 4, 6, 8][i])());
   }, true);
 }
 
 // ---------- Alerts on the iPhone: web push through the Sahab service on Cloudflare ----------
-const pushPrefs = () => ({ rain: false, pink: false, morning: 0, ...store.get('push', {}) });
+const pushPrefs = () => ({ rain: false, pink: false, morning: 0, drop: 0, ...store.get('push', {}) });
 let pushUrlCache = null;
 async function pushUrl() {
   if (pushUrlCache !== null) return pushUrlCache;
@@ -877,7 +879,7 @@ async function pushState() {
   if (!('PushManager' in window) || !window.Notification) return 'unavailable';
   if (Notification.permission === 'denied') return 'blocked';
   const pr = pushPrefs();
-  return (pr.rain || pr.pink || pr.morning > 0) ? 'on' : 'off';
+  return (pr.rain || pr.pink || pr.morning > 0 || pr.drop > 0) ? 'on' : 'off';
 }
 function pushNoteText(k) {
   const AR = LANG === 'ar', t = (a, e) => AR ? a : e;
@@ -893,7 +895,7 @@ function pushNoteText(k) {
 }
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
 async function pushSync(test) {
-  const pr = pushPrefs(), on = pr.rain || pr.pink || pr.morning > 0;
+  const pr = pushPrefs(), on = pr.rain || pr.pink || pr.morning > 0 || pr.drop > 0;
   const url = await pushUrl();
   if (!url || !('serviceWorker' in navigator) || !('PushManager' in window)) return 'unavailable';
   const reg = await navigator.serviceWorker.ready;
@@ -919,7 +921,7 @@ async function pushSync(test) {
 // When the place, language or units change, the service is told, so alerts follow the place shown.
 function pushFollow(p) {
   const pr = pushPrefs();
-  if (!(pr.rain || pr.pink || pr.morning > 0) || !p) return;
+  if (!(pr.rain || pr.pink || pr.morning > 0 || pr.drop > 0) || !p) return;
   const info = { lat: p.lat, lon: p.lon, name: pname(p), lang: LANG, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, fahr: FAHR, res: RES, ...pr };
   if (store.get('pushSent', null) === JSON.stringify(info)) return;
   pushSync(false).catch(() => { });

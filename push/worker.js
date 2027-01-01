@@ -1,6 +1,7 @@
 // Sahab push service, on Cloudflare Workers: sends the iPhone page its alerts.
 //  - Rain soon: rain expected within the hour at the chosen place (the same rule as the Samsung app).
 //  - Morning summary: once a day after the chosen hour, before 11.
+//  - Temperature drop: in the evening, when tomorrow's high is well below today's.
 //  - Pink band: the wide map's pink colour (rain of 4 mm an hour or more) forecast over the place; again
 //    whenever a new forecast moves it by three hours or more or drops it; and about three hours before.
 // Forecast: Open-Meteo. Pink band: the same ECMWF file the map shows, read from the published page.
@@ -41,6 +42,7 @@ export default {
           lat, lon, name: String(body.name || '').slice(0, 60), lang: body.lang === 'en' ? 'en' : 'ar',
           tz: String(body.tz || 'Asia/Amman').slice(0, 60), fahr: !!body.fahr, res: body.res === '0p25' ? '0p25' : '0p1',
           rain: !!body.rain, pink: !!body.pink, morning: [0, 6, 7, 8].includes(+body.morning) ? +body.morning : 0,
+          drop: [0, 4, 6, 8].includes(+body.drop) ? +body.drop : 0,
         };
         // A new place starts the pink band afresh.
         if (moved || !s.pink) { s.pinkAt = 0; s.pinkSoon = 0; s.pinkBuilt = ''; }
@@ -88,7 +90,8 @@ async function checkOne(env, s, maps) {
   const out = [];
   const local = parts(now, s.tz);
   const morningDue = s.morning > 0 && local.hour >= s.morning && local.hour < 11 && s.lastMorning !== local.day;
-  if (s.rain || morningDue) {
+  const dropDue = s.drop > 0 && local.hour >= 17 && local.hour < 23 && s.lastDrop !== local.day;
+  if (s.rain || morningDue || dropDue) {
     const f = await forecast(s);
     if (s.rain) {
       const ahead = f.quarters.filter(q => q.t + 900 > now).slice(0, 5);
@@ -113,6 +116,20 @@ async function checkOne(env, s, maps) {
       });
       s.lastMorning = local.day;
     }
+    if (dropDue && f.next) {
+      const deg = v => Math.round(s.fahr ? v * 9 / 5 + 32 : v) + '°';
+      const shown = v => s.fahr ? v * 9 / 5 + 32 : v;
+      if (f.day.max - f.next.max >= s.drop) {
+        const by = Math.round(shown(f.day.max) - shown(f.next.max));
+        out.push({
+          title: t(`هبوط كبير في الحرارة غداً في ${where}`, `Big temperature drop tomorrow in ${where}`),
+          body: t(`العظمى غداً ${deg(f.next.max)} بعد ${deg(f.day.max)} اليوم، أي أبرد بـ${by} درجات. والصغرى ${deg(f.next.min)}.`,
+            `Tomorrow's high is ${deg(f.next.max)} after ${deg(f.day.max)} today, ${by} degrees colder. Low ${deg(f.next.min)}.`),
+          tag: 'drop',
+        });
+      }
+      s.lastDrop = local.day;
+    }
   }
   if (s.pink) await pink(s, maps, now, where, t, out);
   for (const msg of out) {
@@ -126,7 +143,7 @@ async function forecast(s) {
   const u = `https://api.open-meteo.com/v1/forecast?latitude=${s.lat}&longitude=${s.lon}&current=precipitation` +
     '&minutely_15=precipitation&forecast_minutely_15=8&past_minutely_15=1' +
     '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum' +
-    '&forecast_days=1&timezone=auto&timeformat=unixtime';
+    '&forecast_days=2&timezone=auto&timeformat=unixtime';
   const r = await fetch(u);
   if (!r.ok) throw new Error('forecast ' + r.status);
   const o = await r.json();
@@ -135,6 +152,7 @@ async function forecast(s) {
     now: (o.current && o.current.precipitation) || 0,
     quarters: m.time.map((t, i) => ({ t, p: m.precipitation[i] || 0 })),
     day: { max: o.daily.temperature_2m_max[0], min: o.daily.temperature_2m_min[0], prob: o.daily.precipitation_probability_max[0] || 0, sum: o.daily.precipitation_sum[0] || 0 },
+    next: o.daily.temperature_2m_max.length > 1 ? { max: o.daily.temperature_2m_max[1], min: o.daily.temperature_2m_min[1] } : null,
   };
 }
 

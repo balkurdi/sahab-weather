@@ -26,6 +26,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.RemoteViews
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Runs about every half hour: refreshes the forecast and the widget, and warns of rain on its way. */
 class RainJob : JobService() {
@@ -78,6 +79,7 @@ object Alerts {
         Widgets.update(ctx, f)
         morning(ctx, prefs, place, f)
         try { pink(ctx, prefs, place) } catch (_: Exception) {}
+        drop(ctx, prefs, place, f)
         if (!prefs.alerts) return
         val now = System.currentTimeMillis() / 1000
         val ahead = f.quartersAhead(now).take(5)
@@ -90,6 +92,26 @@ object Alerts {
         val sentence = Summary.nextHours(f.current, f.quarters, now).first
         notify(ctx, L.t("مطر قريب في ${place.name}", "Rain soon in ${place.name}"), sentence)
         prefs.lastAlert = System.currentTimeMillis()
+    }
+
+    /** Once an evening, between 5 and 11 pm: warns when tomorrow's high is well below today's. */
+    private fun drop(ctx: Context, prefs: Prefs, place: Place, f: Forecast) {
+        val limit = prefs.dropAlert
+        if (limit <= 0 || f.days.size < 2) return
+        val cal = java.util.Calendar.getInstance(f.tz)
+        val h = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val day = cal.get(java.util.Calendar.YEAR) * 10000 + (cal.get(java.util.Calendar.MONTH) + 1) * 100 + cal.get(java.util.Calendar.DAY_OF_MONTH)
+        if (h < 17 || h >= 23 || prefs.lastDrop == day) return
+        val today = f.days[0]; val tomorrow = f.days[1]
+        if (today.max.isNaN() || tomorrow.max.isNaN()) return
+        val fall = today.max - tomorrow.max
+        if (fall < limit) return
+        val by = (Fmt.shown(today.max) - Fmt.shown(tomorrow.max)).roundToInt()
+        notify(ctx, L.t("هبوط كبير في الحرارة غداً في ${place.name}", "Big temperature drop tomorrow in ${place.name}"),
+            L.t("العظمى غداً ${Fmt.temp(tomorrow.max)} بعد ${Fmt.temp(today.max)} اليوم، أي أبرد بـ$by درجات. والصغرى ${Fmt.temp(tomorrow.min)}.",
+                "Tomorrow's high is ${Fmt.temp(tomorrow.max)} after ${Fmt.temp(today.max)} today, $by degrees colder. Low ${Fmt.temp(tomorrow.min)}."),
+            10, "drop", L.t("هبوط الحرارة", "Temperature drop"))
+        prefs.lastDrop = day
     }
 
     /** Rain of 4 mm an hour or more: where the map's colour turns pink. */

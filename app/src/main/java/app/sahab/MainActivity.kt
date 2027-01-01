@@ -869,6 +869,11 @@ class MainActivity : Activity() {
                     else L.t("أوقفت تنبيه المنطقة الزهرية.", "Pink band alerts are off."), Toast.LENGTH_SHORT).show()
                 if (it) Alerts.runSoon(this)
             },
+            seg("heat", violet, L.t("تنبيه هبوط الحرارة غداً", "Alert for a big drop tomorrow"),
+                listOf(L.t("إيقاف", "Off")) + (if (Fmt.fahr) listOf("7°", "11°", "14°") else listOf("4°", "6°", "8°")),
+                listOf(0, 4, 6, 8).indexOf(prefs.dropAlert).coerceAtLeast(0)) {
+                prefs.dropAlert = listOf(0, 4, 6, 8)[it]
+            },
             seg("sun", amber, L.t("ملخص الصباح", "Morning summary"), listOf(L.t("إيقاف", "Off"), "6:00", "7:00", "8:00"),
                 listOf(0, 6, 7, 8).indexOf(prefs.morningHour).coerceAtLeast(0)) {
                 prefs.morningHour = listOf(0, 6, 7, 8)[it]

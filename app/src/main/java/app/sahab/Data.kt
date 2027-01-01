@@ -313,6 +313,16 @@ class Prefs(ctx: Context) {
         get() = sp.getLong("pinkSoon", 0)
         set(v) = sp.edit().putLong("pinkSoon", v).apply()
 
+    /** Evening alert when tomorrow's high is this many degrees (Celsius) below today's; 0 means off. */
+    var dropAlert: Int
+        get() = sp.getInt("dropAlert", 6).let { if (it in listOf(0, 4, 6, 8)) it else 6 }
+        set(v) = sp.edit().putInt("dropAlert", v).apply()
+
+    /** The day (yyyymmdd) the temperature drop alert was last sent. */
+    var lastDrop: Int
+        get() = sp.getInt("lastDrop", 0)
+        set(v) = sp.edit().putInt("lastDrop", v).apply()
+
     var lastAlert: Long
         get() = sp.getLong("lastAlert", 0)
         set(v) = sp.edit().putLong("lastAlert", v).apply()
