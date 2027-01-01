@@ -249,20 +249,29 @@ class HourlyView(ctx: Context) : View(ctx) {
 class WeekView(ctx: Context) : View(ctx) {
     var fc: Forecast? = null
         set(v) { field = v; open = -1; requestLayout(); invalidate() }
+    /** Small form beside today's box: seven short rows, and a tap goes to the box around it. */
+    var compact = false
+        set(v) { field = v; open = -1; requestLayout(); invalidate() }
+    /** Called on each tap in the full form, so the full view stays open while it is used. */
+    var onTap: (() -> Unit)? = null
     private var open = -1
     private val rowH get() = dp(54f)
+    private val smallH get() = dp(29f)
     private val extraH get() = dp(46f)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onMeasure(w: Int, h: Int) {
         val n = fc?.days?.size ?: 0
+        if (compact) { setMeasuredDimension(MeasureSpec.getSize(w), (minOf(n, 7) * smallH).toInt() + 1); return }
         setMeasuredDimension(MeasureSpec.getSize(w), (n * rowH + if (open >= 0) extraH else 0f).toInt() + 1)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (compact) return false
         if (e.action == MotionEvent.ACTION_DOWN) return true
         if (e.action == MotionEvent.ACTION_UP) {
+            onTap?.invoke()
             var y = 0f
             val days = fc?.days ?: return true
             for (i in days.indices) {
@@ -280,9 +289,31 @@ class WeekView(ctx: Context) : View(ctx) {
 
     override fun performClick(): Boolean = super.performClick()
 
+    private fun drawSmall(c: Canvas, f: Forecast) {
+        val w = width.toFloat()
+        fun xs(d: Float) = if (L.en) d else w - d
+        var y = 0f
+        for ((i, d) in f.days.take(7).withIndex()) {
+            val cy = y + smallH / 2
+            p.textSize = dp(13f); p.color = Palette.TEXT
+            p.textAlign = if (L.en) Paint.Align.LEFT else Paint.Align.RIGHT
+            p.typeface = if (i == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            c.drawText(if (i == 0) L.t("اليوم", "Today") else Fmt.time(d.t, f.tz, if (L.en) "EEE" else "EEEE"), xs(dp(2f)), cy + dp(4.5f), p)
+            p.typeface = Typeface.DEFAULT
+            Icons.draw(c, Wmo.kind(d.code), true, xs(w * 0.52f), cy, dp(20f))
+            p.textAlign = Paint.Align.CENTER
+            p.color = Palette.TEXT
+            c.drawText(Fmt.temp(d.max), xs(w - dp(44f)), cy + dp(4.5f), p)
+            p.color = Palette.DIM
+            c.drawText(Fmt.temp(d.min), xs(w - dp(15f)), cy + dp(4.5f), p)
+            y += smallH
+        }
+    }
+
     override fun onDraw(c: Canvas) {
         val f = fc ?: return
         if (f.days.isEmpty()) return
+        if (compact) { drawSmall(c, f); return }
         val w = width.toFloat()
         val lo = f.days.minOf { it.min }
         val hi = max(f.days.maxOf { it.max }, lo + 1)

@@ -71,6 +71,15 @@ class MainActivity : Activity() {
     private lateinit var hourlyScroll: HorizontalScrollView
     private lateinit var weekText: TextView
     private lateinit var week: WeekView
+    private lateinit var top2: LinearLayout
+    private lateinit var weekCard: LinearLayout
+    private lateinit var weekTitle: TextView
+    private lateinit var hiloText: TextView
+    private lateinit var adviceCard: LinearLayout
+    private var topOpen = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val topClose = Runnable { setTop(false) }
+    private var tips = ArrayList<Array<Any>>()
 
     // Spacing on the golden ratio: 5, 8, 13, 21, 34.
     private val s1 get() = dp(5f).toInt()
@@ -182,7 +191,8 @@ class MainActivity : Activity() {
         tempText.includeFontPadding = false
         condText = text(21f, bold = true)
         feelsText = text(15f, Palette.DIM)
-        heroText.addView(tempText); heroText.addView(condText); heroText.addView(feelsText)
+        hiloText = text(15f, bold = true)
+        heroText.addView(tempText); heroText.addView(condText); heroText.addView(feelsText); heroText.addView(hiloText)
         // Text and picture share the width at the golden ratio.
         heroRow.addView(heroText, LinearLayout.LayoutParams(0, -2, 1.618f))
         symbol = LiveSymbol(this)
@@ -211,8 +221,22 @@ class MainActivity : Activity() {
         skyLayer = SkyLayer(this)
         heroCard.addView(skyLayer, FrameLayout.LayoutParams(-1, -1))
         heroCard.addView(hero, FrameLayout.LayoutParams(-1, -2))
-        heroInk = listOf(tempText, condText, feelsText, checkedText)
-        col.addCard(heroCard)
+        heroInk = listOf(tempText, condText, feelsText, hiloText, checkedText)
+
+        // Days. At rest they sit beside today's box as seven short rows; a tap on either opens both in full.
+        weekCard = card(L.t("الأيام العشرة القادمة", "Next ten days"))
+        weekTitle = weekCard.getChildAt(0) as TextView
+        weekText = text(14f)
+        weekText.setPadding(0, s1, 0, s2)
+        weekCard.addView(weekText)
+        week = WeekView(this)
+        week.onTap = { setTop(true) }
+        weekCard.addView(week)
+        top2 = LinearLayout(this)
+        top2.addView(heroCard); top2.addView(weekCard)
+        heroCard.setOnClickListener { setTop(true) }
+        weekCard.setOnClickListener { setTop(true) }
+        col.addCard(top2)
 
         // The map, right under the weather now. A tap opens it full screen.
         mapCard = card(null)
@@ -229,11 +253,13 @@ class MainActivity : Activity() {
         col.addCard(mapCard)
 
         // What to wear, umbrella and sunscreen.
-        val ac = card(L.t("نصائح اليوم", "Today's advice"))
+        adviceCard = card(L.t("نصائح اليوم", "Today's advice"))
         adviceBox = LinearLayout(this)
-        adviceBox.orientation = LinearLayout.VERTICAL
-        ac.addView(adviceBox)
-        col.addCard(ac)
+        adviceBox.orientation = LinearLayout.HORIZONTAL
+        adviceBox.gravity = Gravity.CENTER_VERTICAL
+        adviceCard.addView(adviceBox)
+        adviceCard.setOnClickListener { tipsDialog() }
+        col.addCard(adviceCard)
 
         // Next two hours.
         val soon = card(L.t("الساعتان القادمتان", "Next two hours"))
@@ -265,14 +291,6 @@ class MainActivity : Activity() {
         hc.addView(hourlyScroll)
         col.addCard(hc)
 
-        // Days.
-        val wc = card(L.t("الأيام العشرة القادمة", "Next ten days"))
-        weekText = text(14f)
-        weekText.setPadding(0, s1, 0, s2)
-        wc.addView(weekText)
-        week = WeekView(this)
-        wc.addView(week)
-        col.addCard(wc)
 
         // The sun today.
         val sc = card(L.t("الشمس اليوم", "The sun today"))
@@ -300,6 +318,7 @@ class MainActivity : Activity() {
         root.setBackgroundColor(Palette.PAGE)
         root.addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        layoutTop()
         Motion.enter(listOf(head, updated) + cards, dp(34f))
     }
 
@@ -369,6 +388,7 @@ class MainActivity : Activity() {
         val d0 = f.days.firstOrNull()
         feelsText.text = L.t("يُشعَر بها ", "Feels like ") + Fmt.temp(c.feels) +
             (if (d0 != null) "  •  ↑ " + Fmt.temp(d0.max) + "  ↓ " + Fmt.temp(d0.min) else "")
+        hiloText.text = if (d0 != null) "↑ " + Fmt.temp(d0.max) + "  ↓ " + Fmt.temp(d0.min) else ""
         symbol.kind = Wmo.kind(c.code); symbol.day = c.isDay; symbol.invalidate()
         curve.tz = f.tz; curve.hours = f.hoursAhead(); curve.invalidate()
         renderSun(f)
@@ -488,6 +508,20 @@ class MainActivity : Activity() {
     private fun renderAlerts(f: Forecast) {
         alertsBox.removeAllViews()
         val list = alertsFor(f)
+        if (!topOpen) {
+            // At rest: one small coloured circle per alert; the words show when the box opens.
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            for (a in list.take(5)) {
+                val bg = if (a.red) 0xFFFF3B30.toInt() else 0xFFFF9500.toInt()
+                val g = Glyph(this, a.icon, bg, 0xFFFFFFFF.toInt())
+                val lp = LinearLayout.LayoutParams(dp(26f).toInt(), dp(26f).toInt())
+                lp.marginEnd = s1
+                row.addView(g, lp)
+            }
+            if (list.isNotEmpty()) alertsBox.addView(row)
+            return
+        }
         if (list.isEmpty()) {
             alertsBox.addView(band("ok", L.t("لا تنبيهات للأيام الثلاثة القادمة", "No alerts for the next three days"),
                 0xFFD9F1E4.toInt(), 0xFF1E8E4F.toInt(), 0, 0xFF12452C.toInt()))
@@ -503,6 +537,7 @@ class MainActivity : Activity() {
 
     private fun renderAdvice(f: Forecast, now: Long) {
         adviceBox.removeAllViews()
+        tips = ArrayList()
         val next = f.hoursAhead(now).take(12)
         val feels = next.map { it.feels }.filter { !it.isNaN() }
         val lo = feels.minOrNull() ?: f.current.feels
@@ -524,10 +559,75 @@ class MainActivity : Activity() {
             if (sum >= 0.1) String.format(AR, L.t("%.1f مم", "%.1f mm"), sum) else "")
         tip("sun", uv >= 3,
             if (uv >= 3) L.t("ضع واقي الشمس: الأشعة ${r0(uv)}", "Wear sunscreen: UV ${r0(uv)}") else L.t("لا حاجة لواقي الشمس", "No sunscreen needed"), "")
+        // At rest the card shows the icons only; a tap opens the full advice.
+        for (t in tips) {
+            val red = t[1] as Boolean
+            adviceBox.addView(tipTile(t[0] as String, red), LinearLayout.LayoutParams(dp(44f).toInt(), dp(44f).toInt()).apply { marginEnd = s2 })
+        }
+        val more = text(12f, Palette.DIM)
+        more.text = L.t("اضغط للتفاصيل", "Tap for details")
+        more.gravity = Gravity.END
+        adviceBox.addView(more, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+
+    private fun tipTile(icon: String, red: Boolean): FrameLayout {
+        val tile = FrameLayout(this)
+        tile.background = GradientDrawable().apply {
+            setColor(if (red) 0xFFFFDEDE.toInt() else Palette.PAGE); cornerRadius = dp(14f)
+        }
+        tile.addView(Glyph(this, icon, if (red) 0xFFFF3B30.toInt() else Palette.TEXT),
+            FrameLayout.LayoutParams(dp(26f).toInt(), dp(26f).toInt(), Gravity.CENTER))
+        return tile
+    }
+
+    private fun tipsDialog() {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.layoutDirection = L.dir
+        box.setPadding(s4, s3, s4, s2)
+        for (t in tips) box.addView(tipRow(t[0] as String, t[1] as Boolean, t[2] as String, t[3] as String))
+        AlertDialog.Builder(this).setTitle(L.t("نصائح اليوم", "Today's advice")).setView(box)
+            .setNegativeButton(L.t("إغلاق", "Close"), null).show()
+    }
+
+    // ---------- Today's box and the days: small side by side at rest, in full after a tap ----------
+
+    private fun setTop(open: Boolean) {
+        handler.removeCallbacks(topClose)
+        if (open) handler.postDelayed(topClose, 20_000)
+        if (topOpen == open) return
+        topOpen = open
+        layoutTop()
+        fc?.let { renderAlerts(it) }
+    }
+
+    private fun layoutTop() {
+        val open = topOpen
+        top2.orientation = if (open) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        heroCard.layoutParams = if (open) LinearLayout.LayoutParams(-1, -2)
+            else LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = s2 }
+        weekCard.layoutParams = if (open) LinearLayout.LayoutParams(-1, -2).apply { topMargin = s3 }
+            else LinearLayout.LayoutParams(0, -1, 1f)
+        val hero = heroCard.getChildAt(1) as LinearLayout
+        hero.setPadding(if (open) s4 else s3, if (open) s4 else s3, if (open) s4 else s3, if (open) s4 else s3)
+        tempText.textSize = if (open) 89f else 50f
+        condText.textSize = if (open) 21f else 15f
+        symbol.layoutParams = LinearLayout.LayoutParams(0, dp(if (open) 130f else 52f).toInt(), 1f)
+        feelsText.visibility = if (open) View.VISIBLE else View.GONE
+        hiloText.visibility = if (open) View.GONE else View.VISIBLE
+        checkedBox.visibility = if (open) View.VISIBLE else View.GONE
+        alertsBox.setPadding(0, if (open) s3 else s2, 0, 0)
+        weekCard.setPadding(if (open) s4 else s3, s3, if (open) s4 else s3, if (open) s4 else s3)
+        weekTitle.text = if (open) L.t("الأيام العشرة القادمة", "Next ten days") else L.t("الأيام السبعة", "Seven days")
+        weekText.visibility = if (open) View.VISIBLE else View.GONE
+        week.compact = !open
+        top2.requestLayout()
     }
 
     /** One advice line; red when it matters today: a red icon on a white tile. */
-    private fun tip(icon: String, red: Boolean, title: String, sub: String) {
+    private fun tip(icon: String, red: Boolean, title: String, sub: String) { tips.add(arrayOf(icon, red, title, sub)) }
+
+    private fun tipRow(icon: String, red: Boolean, title: String, sub: String): LinearLayout {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
@@ -547,7 +647,7 @@ class MainActivity : Activity() {
         words.addView(t)
         if (sub.isNotEmpty()) { val st = text(12f, Palette.DIM); st.text = sub; words.addView(st) }
         row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-        adviceBox.addView(row)
+        return row
     }
 
     // ---------- Where and when the weather was checked ----------
