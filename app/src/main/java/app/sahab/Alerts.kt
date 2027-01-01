@@ -80,6 +80,7 @@ object Alerts {
         morning(ctx, prefs, place, f)
         try { pink(ctx, prefs, place) } catch (_: Exception) {}
         drop(ctx, prefs, place, f)
+        try { dayAlerts(ctx, prefs, place, f) } catch (_: Exception) {}
         if (!prefs.alerts) return
         val now = System.currentTimeMillis() / 1000
         val ahead = f.quartersAhead(now).take(5)
@@ -112,6 +113,77 @@ object Alerts {
                 "Tomorrow's high is ${Fmt.temp(tomorrow.max)} after ${Fmt.temp(today.max)} today, $by degrees colder. Low ${Fmt.temp(tomorrow.min)}."),
             10, "drop", L.t("هبوط الحرارة", "Temperature drop"))
         prefs.lastDrop = day
+    }
+
+    private fun dayKey(t: Long, tz: java.util.TimeZone): Int {
+        val c = java.util.Calendar.getInstance(tz); c.timeInMillis = t * 1000
+        return c.get(java.util.Calendar.YEAR) * 10000 + (c.get(java.util.Calendar.MONTH) + 1) * 100 + c.get(java.util.Calendar.DAY_OF_MONTH)
+    }
+
+    /** Frost, snow, strong wind, dust and morning fog: each sent once for the day it is about. */
+    private fun dayAlerts(ctx: Context, prefs: Prefs, place: Place, f: Forecast) {
+        val tz = f.tz
+        val now = System.currentTimeMillis() / 1000
+        val h = java.util.Calendar.getInstance(tz).get(java.util.Calendar.HOUR_OF_DAY)
+        val today = dayKey(now, tz)
+        val sent = prefs.dayAlerts.filter { it.substringAfter(':').toIntOrNull()?.let { d -> d >= today } == true }.toMutableSet()
+        val where = place.name
+        fun once(kind: String, day: Int, title: String, body: String, id: Int) {
+            val k = "$kind:$day"
+            if (k in sent) return
+            notify(ctx, title, body, id, "weather", L.t("تنبيهات الطقس", "Weather alerts"))
+            sent.add(k)
+        }
+        val days = f.days
+        val evening = h in 17..22
+        // Frost: tomorrow's low at 2° or below, told the evening before.
+        if (prefs.frostAlert && evening && days.size > 1 && !days[1].min.isNaN() && days[1].min <= 2.0) {
+            once("frost", dayKey(days[1].t, tz), L.t("صقيع محتمل الليلة في $where", "Frost likely tonight in $where"),
+                L.t("الصغرى ${Fmt.temp(days[1].min)} قرب الفجر. غطِّ زجاج السيارة واحمِ أنابيب الماء المكشوفة.",
+                    "Low of ${Fmt.temp(days[1].min)} near dawn. Cover the car's windscreen and protect exposed water pipes."), 11)
+        }
+        // Snow: any of the next four days.
+        if (prefs.snowAlert) days.take(4).firstOrNull { it.snow >= 0.2 && dayKey(it.t, tz) >= today }?.let { d ->
+            once("snow", dayKey(d.t, tz), L.t("ثلج متوقع ${Fmt.dayWord(d.t)} في $where", "Snow expected ${Fmt.dayWord(d.t)} in $where"),
+                L.t("يتوقع تراكم نحو ${String.format(java.util.Locale.US, "%.1f", d.snow)} سم، والصغرى ${Fmt.temp(d.min)}.", "About ${String.format(java.util.Locale.US, "%.1f", d.snow)} cm may settle; low ${Fmt.temp(d.min)}."), 12)
+        }
+        if (prefs.windAlert) {
+            // Strong gusts: today from 6 am, tomorrow from the evening before.
+            val idx = listOfNotNull(if (h in 6..19) 0 else null, if (evening) 1 else null)
+            idx.firstOrNull { it < days.size && !days[it].gust.isNaN() && days[it].gust >= 50 }?.let { i ->
+                val d = days[i]
+                once("wind", dayKey(d.t, tz), L.t("رياح قوية ${Fmt.dayWord(d.t)} في $where", "Strong wind ${Fmt.dayWord(d.t)} in $where"),
+                    L.t("هبات تصل إلى ${d.gust.roundToInt()} كم في الساعة. ثبّت ما قد يطير على الشرفة والسطح.",
+                        "Gusts up to ${d.gust.roundToInt()} km/h. Secure anything loose on the balcony or roof."), 13)
+            }
+            // Heavy dust over the next day and a half.
+            try {
+                val o = org.json.JSONObject(Net.text("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${Weather.fmt(place.lat)}&longitude=${Weather.fmt(place.lon)}" +
+                    "&hourly=dust&forecast_hours=36&timezone=auto&timeformat=unixtime", 20000)).getJSONObject("hourly")
+                val ts = o.getJSONArray("time"); val ds = o.getJSONArray("dust")
+                for (i in 0 until ts.length()) {
+                    val t = ts.getLong(i); val v = ds.optDouble(i)
+                    if (t >= now && !v.isNaN() && v >= 500) {
+                        once("dust", dayKey(t, tz), L.t("غبار كثيف متوقع ${Fmt.dayWord(t)} في $where", "Heavy dust expected ${Fmt.dayWord(t)} in $where"),
+                            L.t("من نحو الساعة ${Fmt.hourText(t)}. أغلق النوافذ، وخفّف الخروج إن كان الغبار يزعجك.",
+                                "From about ${Fmt.hourText(t)}. Keep windows shut, and limit time outside if dust bothers you."), 14)
+                        break
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        // Fog between 5 and 10 in the morning: told the evening before, or early that morning.
+        if (prefs.fogAlert && (evening || h in 4..8)) {
+            val target = if (evening) dayKey(now + 86400, tz) else today
+            f.hours.firstOrNull { hr ->
+                val c = java.util.Calendar.getInstance(tz); c.timeInMillis = hr.t * 1000
+                hr.t >= now && dayKey(hr.t, tz) == target && c.get(java.util.Calendar.HOUR_OF_DAY) in 5..9 && (hr.code == 45 || hr.code == 48)
+            }?.let { hr ->
+                once("fog", target, L.t(if (evening) "ضباب متوقع صباح الغد في $where" else "ضباب هذا الصباح في $where", if (evening) "Fog expected tomorrow morning in $where" else "Fog this morning in $where"),
+                    L.t("من نحو الساعة ${Fmt.hourText(hr.t)}. انتبه عند القيادة وخفّف السرعة.", "From about ${Fmt.hourText(hr.t)}. Take care and slow down when driving."), 15)
+            }
+        }
+        prefs.dayAlerts = sent
     }
 
     /** Rain of 4 mm an hour or more: where the map's colour turns pink. */

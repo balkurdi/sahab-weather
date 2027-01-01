@@ -323,6 +323,25 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("lastDrop", 0)
         set(v) = sp.edit().putInt("lastDrop", v).apply()
 
+    /** Alerts for frost, snow, strong wind or dust, and morning fog. */
+    var frostAlert: Boolean
+        get() = sp.getBoolean("frostAlert", true)
+        set(v) = sp.edit().putBoolean("frostAlert", v).apply()
+    var snowAlert: Boolean
+        get() = sp.getBoolean("snowAlert", true)
+        set(v) = sp.edit().putBoolean("snowAlert", v).apply()
+    var windAlert: Boolean
+        get() = sp.getBoolean("windAlert", true)
+        set(v) = sp.edit().putBoolean("windAlert", v).apply()
+    var fogAlert: Boolean
+        get() = sp.getBoolean("fogAlert", true)
+        set(v) = sp.edit().putBoolean("fogAlert", v).apply()
+
+    /** Alerts already sent, as "kind:yyyymmdd", so each goes once for the day it is about. */
+    var dayAlerts: Set<String>
+        get() = sp.getStringSet("dayAlerts", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("dayAlerts", v).apply()
+
     var lastAlert: Long
         get() = sp.getLong("lastAlert", 0)
         set(v) = sp.edit().putLong("lastAlert", v).apply()

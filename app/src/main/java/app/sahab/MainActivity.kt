@@ -874,6 +874,10 @@ class MainActivity : Activity() {
                 listOf(0, 4, 6, 8).indexOf(prefs.dropAlert).coerceAtLeast(0)) {
                 prefs.dropAlert = listOf(0, 4, 6, 8)[it]
             },
+            toggle("frost", blue, L.t("تنبيه الصقيع (الصغرى 2° أو أقل)", "Frost alert (low of 2° or less)"), prefs.frostAlert) { prefs.frostAlert = it },
+            toggle("snow", teal, L.t("تنبيه الثلج", "Snow alert"), prefs.snowAlert) { prefs.snowAlert = it },
+            toggle("wind", amber, L.t("تنبيه الرياح القوية والغبار", "Strong wind and dust alert"), prefs.windAlert) { prefs.windAlert = it },
+            toggle("sun", green, L.t("تنبيه ضباب الصباح", "Morning fog alert"), prefs.fogAlert) { prefs.fogAlert = it },
             seg("sun", amber, L.t("ملخص الصباح", "Morning summary"), listOf(L.t("إيقاف", "Off"), "6:00", "7:00", "8:00"),
                 listOf(0, 6, 7, 8).indexOf(prefs.morningHour).coerceAtLeast(0)) {
                 prefs.morningHour = listOf(0, 6, 7, 8)[it]

@@ -1,6 +1,7 @@
 // Sahab push service, on Cloudflare Workers: sends the iPhone page its alerts.
 //  - Rain soon: rain expected within the hour at the chosen place (the same rule as the Samsung app).
 //  - Morning summary: once a day after the chosen hour, before 11.
+//  - Frost, snow, strong wind and dust, morning fog: once for the day each is about.
 //  - Temperature drop: in the evening, when tomorrow's high is well below today's.
 //  - Pink band: the wide map's pink colour (rain of 4 mm an hour or more) forecast over the place; again
 //    whenever a new forecast moves it by three hours or more or drops it; and about three hours before.
@@ -43,6 +44,7 @@ export default {
           tz: String(body.tz || 'Asia/Amman').slice(0, 60), fahr: !!body.fahr, res: body.res === '0p25' ? '0p25' : '0p1',
           rain: !!body.rain, pink: !!body.pink, morning: [0, 6, 7, 8].includes(+body.morning) ? +body.morning : 0,
           drop: [0, 4, 6, 8].includes(+body.drop) ? +body.drop : 0,
+          frost: !!body.frost, snow: !!body.snow, wind: !!body.wind, fog: !!body.fog,
         };
         // A new place starts the pink band afresh.
         if (moved || !s.pink) { s.pinkAt = 0; s.pinkSoon = 0; s.pinkBuilt = ''; }
@@ -91,7 +93,8 @@ async function checkOne(env, s, maps) {
   const local = parts(now, s.tz);
   const morningDue = s.morning > 0 && local.hour >= s.morning && local.hour < 11 && s.lastMorning !== local.day;
   const dropDue = s.drop > 0 && local.hour >= 17 && local.hour < 23 && s.lastDrop !== local.day;
-  if (s.rain || morningDue || dropDue) {
+  const daily = s.frost || s.snow || s.wind || s.fog;
+  if (s.rain || morningDue || dropDue || daily) {
     const f = await forecast(s);
     if (s.rain) {
       const ahead = f.quarters.filter(q => q.t + 900 > now).slice(0, 5);
@@ -130,6 +133,7 @@ async function checkOne(env, s, maps) {
       }
       s.lastDrop = local.day;
     }
+    if (daily) await dayAlerts(s, f, now, local, where, t, out);
   }
   if (s.pink) await pink(s, maps, now, where, t, out);
   for (const msg of out) {
@@ -142,8 +146,9 @@ async function checkOne(env, s, maps) {
 async function forecast(s) {
   const u = `https://api.open-meteo.com/v1/forecast?latitude=${s.lat}&longitude=${s.lon}&current=precipitation` +
     '&minutely_15=precipitation&forecast_minutely_15=8&past_minutely_15=1' +
-    '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum' +
-    '&forecast_days=2&timezone=auto&timeformat=unixtime';
+    '&hourly=weather_code&forecast_hours=48' +
+    '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,snowfall_sum,wind_gusts_10m_max' +
+    '&forecast_days=4&timezone=auto&timeformat=unixtime&wind_speed_unit=kmh';
   const r = await fetch(u);
   if (!r.ok) throw new Error('forecast ' + r.status);
   const o = await r.json();
@@ -153,7 +158,59 @@ async function forecast(s) {
     quarters: m.time.map((t, i) => ({ t, p: m.precipitation[i] || 0 })),
     day: { max: o.daily.temperature_2m_max[0], min: o.daily.temperature_2m_min[0], prob: o.daily.precipitation_probability_max[0] || 0, sum: o.daily.precipitation_sum[0] || 0 },
     next: o.daily.temperature_2m_max.length > 1 ? { max: o.daily.temperature_2m_max[1], min: o.daily.temperature_2m_min[1] } : null,
+    days: o.daily.time.map((t, i) => ({ t, min: o.daily.temperature_2m_min[i], snow: o.daily.snowfall_sum[i] || 0, gust: o.daily.wind_gusts_10m_max[i] })),
+    hours: (o.hourly ? o.hourly.time : []).map((t, i) => ({ t, code: o.hourly.weather_code[i] })),
   };
+}
+
+// ---------- Frost, snow, strong wind, dust and morning fog: each once for the day it is about ----------
+async function dayAlerts(s, f, now, local, where, t, out) {
+  const loc = s.lang === 'en' ? 'en-GB' : 'ar-u-nu-latn';
+  const day = sec => parts(sec, s.tz, loc).day;
+  const today = local.day;
+  const sent = Object.fromEntries(Object.entries(s.sent || {}).filter(([k]) => k.split('|')[1] >= today));
+  const once = (kind, d, title, body) => { const k = kind + '|' + d; if (sent[k]) return; sent[k] = 1; out.push({ title, body, tag: kind }); };
+  const word = sec => { const d = day(sec); return d === today ? t('اليوم', 'today') : d === day(now + 86400) ? t('غداً', 'tomorrow') : t('يوم ', 'on ') + parts(sec, s.tz, loc).weekday; };
+  const deg = v => Math.round(s.fahr ? v * 9 / 5 + 32 : v) + '°';
+  const h = local.hour, evening = h >= 17 && h <= 22, days = f.days;
+  // Days from Open-Meteo start at local midnight; take midday so the date is right in any zone.
+  const mid = d => d.t + 12 * 3600;
+  if (s.frost && evening && days[1] && days[1].min <= 2) {
+    once('frost', day(mid(days[1])), t(`صقيع محتمل الليلة في ${where}`, `Frost likely tonight in ${where}`),
+      t(`الصغرى ${deg(days[1].min)} قرب الفجر. غطِّ زجاج السيارة واحمِ أنابيب الماء المكشوفة.`, `Low of ${deg(days[1].min)} near dawn. Cover the car's windscreen and protect exposed water pipes.`));
+  }
+  if (s.snow) {
+    const d = days.slice(0, 4).find(x => x.snow >= 0.2 && day(mid(x)) >= today);
+    if (d) once('snow', day(mid(d)), t(`ثلج متوقع ${word(mid(d))} في ${where}`, `Snow expected ${word(mid(d))} in ${where}`),
+      t(`يتوقع تراكم نحو ${d.snow.toFixed(1)} سم، والصغرى ${deg(d.min)}.`, `About ${d.snow.toFixed(1)} cm may settle; low ${deg(d.min)}.`));
+  }
+  if (s.wind) {
+    const idx = [h >= 6 && h <= 19 ? 0 : -1, evening ? 1 : -1].filter(i => i >= 0 && days[i] && days[i].gust >= 50);
+    if (idx.length) {
+      const d = days[idx[0]];
+      once('wind', day(mid(d)), t(`رياح قوية ${word(mid(d))} في ${where}`, `Strong wind ${word(mid(d))} in ${where}`),
+        t(`هبات تصل إلى ${Math.round(d.gust)} كم في الساعة. ثبّت ما قد يطير على الشرفة والسطح.`, `Gusts up to ${Math.round(d.gust)} km/h. Secure anything loose on the balcony or roof.`));
+    }
+    try {
+      const r = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${s.lat}&longitude=${s.lon}&hourly=dust&forecast_hours=36&timezone=auto&timeformat=unixtime`);
+      if (r.ok) {
+        const o = (await r.json()).hourly;
+        const i = o.time.findIndex((x, k) => x >= now && o.dust[k] >= 500);
+        if (i >= 0) {
+          const x = o.time[i];
+          once('dust', day(x), t(`غبار كثيف متوقع ${word(x)} في ${where}`, `Heavy dust expected ${word(x)} in ${where}`),
+            t(`من نحو الساعة ${parts(x, s.tz, loc).clock}. أغلق النوافذ، وخفّف الخروج إن كان الغبار يزعجك.`, `From about ${parts(x, s.tz, loc).clock}. Keep windows shut, and limit time outside if dust bothers you.`));
+        }
+      }
+    } catch (_) { }
+  }
+  if (s.fog && (evening || (h >= 4 && h <= 8))) {
+    const target = evening ? day(now + 86400) : today;
+    const hr = f.hours.find(x => x.t >= now && day(x.t) === target && (x.code === 45 || x.code === 48) && (() => { const k = parts(x.t, s.tz).hour; return k >= 5 && k <= 9; })());
+    if (hr) once('fog', target, t(evening ? `ضباب متوقع صباح الغد في ${where}` : `ضباب هذا الصباح في ${where}`, evening ? `Fog expected tomorrow morning in ${where}` : `Fog this morning in ${where}`),
+      t(`من نحو الساعة ${parts(hr.t, s.tz, loc).clock}. انتبه عند القيادة وخفّف السرعة.`, `From about ${parts(hr.t, s.tz, loc).clock}. Take care and slow down when driving.`));
+  }
+  s.sent = sent;
 }
 
 // ---------- The pink band ----------
