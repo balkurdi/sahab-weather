@@ -238,6 +238,7 @@ async function refresh() {
   try {
     fc = await fetchForecast(p);
     store.set('fc:' + f4(p.lat) + f4(p.lon), fc);
+    loadAnalysis(p, fc.tz || 'Asia/Amman');
     logCheck(p0, p, fc);
   } catch (e) {
     fc = store.get('fc:' + f4(p.lat) + f4(p.lon), null);
@@ -954,6 +955,37 @@ function pushFollow(p) {
   if (store.get('pushSent', null) === JSON.stringify(info)) return;
   pushSync(false).catch(() => { });
 }
+
+// ---------- Forecaster's analysis: from the push service, once a day per place ----------
+let anData = null, anLang = LANG;
+function drawAnalysis() {
+  if (!anData) return;
+  const txt = anLang === 'en' ? anData.en : anData.ar;
+  $('an').className = 'an' + (anLang === 'en' ? ' en' : '');
+  $('an').innerHTML = txt.split(/\n+/).filter(l => l.trim()).map(l => {
+    const m = l.match(/^([^:：]{1,24})[:：]\s*(.*)$/);
+    return m ? `<p><b>${esc(m[1])}</b>${esc(m[2])}</p>` : `<p>${esc(l)}</p>`;
+  }).join('');
+  $('anLang').textContent = anLang === 'en' ? 'العربية' : 'English';
+  $('anNote').textContent = S.anNote;
+  $('anCard').hidden = false;
+}
+async function loadAnalysis(p, tz) {
+  const base = await pushUrl();
+  if (!base) return;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+  const key = 'an:' + f4(p.lat) + f4(p.lon);
+  const kept = store.get(key, null);
+  if (kept && kept.date === day) { anData = kept; drawAnalysis(); return; }
+  if (kept) { anData = kept; drawAnalysis(); }
+  try {
+    const q = new URLSearchParams({ lat: p.lat, lon: p.lon, tz, name: pname(p) });
+    const r = await fetch(base + '/analysis?' + q);
+    const o = await r.json();
+    if (o && o.ar && o.en) { anData = o; store.set(key, o); drawAnalysis(); }
+  } catch (e) { }
+}
+$('anLang').onclick = () => { anLang = anLang === 'en' ? 'ar' : 'en'; drawAnalysis(); };
 
 // ---------- Top boxes and tips: small at rest, in full on a tap ----------
 let topTimer = 0;

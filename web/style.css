@@ -188,3 +188,11 @@ dialog.sheet{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:
 .tipIcons i svg{width:28px;height:28px}
 .tipIcons i.red{background:#ffdede;color:#c0392b}
 .tipIcons .more{align-self:center;color:var(--dim);font-size:13px;margin-inline-start:auto}
+
+/* Forecaster's analysis: a paragraph a day, the day's name in bold. */
+.anHead{display:flex;align-items:center;justify-content:space-between;gap:var(--s2)}
+.anHead h2{margin:0}
+.an p{margin:var(--s2) 0 0;line-height:1.65;font-size:16px}
+.an b{display:block;margin-bottom:2px}
+.an.en{direction:ltr;text-align:left}
+#anNote{margin-top:var(--s3);font-size:12px}

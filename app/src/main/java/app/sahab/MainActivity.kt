@@ -76,6 +76,11 @@ class MainActivity : Activity() {
     private lateinit var weekTitle: TextView
     private lateinit var hiloText: TextView
     private lateinit var adviceCard: LinearLayout
+    private lateinit var anCard: LinearLayout
+    private lateinit var anText: TextView
+    private lateinit var anLangBtn: Button
+    private var anEn = false
+    private var anJson: org.json.JSONObject? = null
     private var topOpen = false
     private val handler = Handler(Looper.getMainLooper())
     private val topClose = Runnable { setTop(false) }
@@ -261,6 +266,29 @@ class MainActivity : Activity() {
         adviceCard.setOnClickListener { tipsDialog() }
         col.addCard(adviceCard)
 
+        // The forecaster's analysis for today and the next two days, in Arabic or English.
+        anCard = card(null)
+        val anHead = LinearLayout(this)
+        anHead.orientation = LinearLayout.HORIZONTAL
+        anHead.gravity = Gravity.CENTER_VERTICAL
+        val anTitle = text(14f, Palette.DIM, true)
+        anTitle.text = L.t("تحليل خبير الطقس", "Forecaster's analysis")
+        anHead.addView(anTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        anLangBtn = button("English")
+        anLangBtn.setOnClickListener { anEn = !anEn; drawAnalysis() }
+        anHead.addView(anLangBtn)
+        anCard.addView(anHead)
+        anText = text(16f)
+        anText.setLineSpacing(0f, 1.3f)
+        anText.setPadding(0, s2, 0, 0)
+        anCard.addView(anText)
+        val anNote = text(11f, Palette.DIM)
+        anNote.text = L.t("كتبه Gemini من أرقام التوقع، ويُحدَّث كل صباح.", "Written by Gemini from the forecast numbers, renewed each morning.")
+        anNote.setPadding(0, s3, 0, 0)
+        anCard.addView(anNote)
+        anCard.visibility = View.GONE
+        col.addCard(anCard)
+
         // Next two hours.
         val soon = card(L.t("الساعتان القادمتان", "Next two hours"))
         soonText = text(17f, bold = true)
@@ -400,6 +428,7 @@ class MainActivity : Activity() {
         renderChecked()
         mapPanel.showPlace(place)
         renderAdvice(f, now)
+        loadAnalysis(f)
 
         soonText.text = Summary.nextHours(c, f.quarters, now).first
         nextHour.quarters = f.quarters; nextHour.now = now; nextHour.invalidate()
@@ -588,6 +617,62 @@ class MainActivity : Activity() {
         for (t in tips) box.addView(tipRow(t[0] as String, t[1] as Boolean, t[2] as String, t[3] as String))
         AlertDialog.Builder(this).setTitle(L.t("نصائح اليوم", "Today's advice")).setView(box)
             .setNegativeButton(L.t("إغلاق", "Close"), null).show()
+    }
+
+    // ---------- Forecaster's analysis: from the push service, once a day per place ----------
+
+    private var anLoading = false
+
+    private fun drawAnalysis() {
+        val o = anJson ?: return
+        val txt = o.optString(if (anEn) "en" else "ar")
+        if (txt.isEmpty()) return
+        val sb = android.text.SpannableStringBuilder()
+        for (line in txt.split(Regex("\\n+")).map { it.trim() }.filter { it.isNotEmpty() }) {
+            if (sb.isNotEmpty()) sb.append("\n\n")
+            val m = Regex("^([^:：]{1,24})[:：]\\s*(.*)$").find(line)
+            if (m != null) {
+                val st = sb.length
+                sb.append(m.groupValues[1])
+                sb.setSpan(android.text.style.StyleSpan(Typeface.BOLD), st, sb.length, 0)
+                sb.append("\n").append(m.groupValues[2])
+            } else sb.append(line)
+        }
+        anText.text = sb
+        anText.textDirection = if (anEn) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_RTL
+        anText.gravity = if (anEn) Gravity.LEFT else Gravity.RIGHT
+        anLangBtn.text = if (anEn) "العربية" else "English"
+        anCard.visibility = View.VISIBLE
+    }
+
+    private fun loadAnalysis(f: Forecast) {
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = f.tz }.format(Date())
+        val placeKey = String.format(Locale.US, "%.1f,%.1f", f.lat, f.lon)
+        val kept = try { org.json.JSONObject(prefs.analysis) } catch (_: Exception) { null }
+        if (kept != null && kept.optString("place") == placeKey) {
+            anEn = anJson?.let { anEn } ?: L.en
+            anJson = kept; drawAnalysis()
+            if (kept.optString("date") == day) return
+        } else if (anJson == null) anEn = L.en
+        if (anLoading) return
+        anLoading = true
+        val name = prefs.place().name
+        Thread {
+            try {
+                val cfg = org.json.JSONObject(String(Net.get("https://balkurdi.github.io/sahab-weather/push.json")))
+                val base = cfg.optString("url")
+                if (base.isNotEmpty()) {
+                    val q = "lat=" + f.lat + "&lon=" + f.lon + "&tz=" + java.net.URLEncoder.encode(f.tz.id, "UTF-8") +
+                        "&name=" + java.net.URLEncoder.encode(name, "UTF-8")
+                    val o = org.json.JSONObject(String(Net.get("$base/analysis?$q", 60000)))
+                    if (o.optString("ar").isNotEmpty() && o.optString("en").isNotEmpty()) {
+                        o.put("place", placeKey)
+                        ui.post { prefs.analysis = o.toString(); anJson = o; drawAnalysis() }
+                    }
+                }
+            } catch (_: Exception) { }
+            ui.post { anLoading = false }
+        }.start()
     }
 
     // ---------- Today's box and the days: small side by side at rest, in full after a tap ----------

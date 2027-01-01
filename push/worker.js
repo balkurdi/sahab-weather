@@ -31,6 +31,11 @@ export default {
         const list = await env.SUBS.list({ prefix: 'sub:' });
         return json({ phones: list.keys.length, log: (await env.SUBS.get('log', 'json')) || [] });
       }
+      // The forecaster's analysis for today and the next two days, written once a day per place.
+      if (req.method === 'GET' && path === '/analysis') {
+        const q = new URL(req.url).searchParams;
+        return json(await analysis(env, +q.get('lat'), +q.get('lon'), q.get('tz') || 'Asia/Amman', q.get('name') || ''));
+      }
       if (req.method !== 'POST') return json({ error: 'not found' }, 404);
       const body = await req.json();
       const sub = body.sub || {};
@@ -88,7 +93,110 @@ async function run(env) {
     try { gone = await checkOne(env, s, maps); } catch (_) { }
     if (gone) await env.SUBS.delete(k.name);
     else if (JSON.stringify(s) !== before) await env.SUBS.put(k.name, JSON.stringify(s));
+    // Early morning: write the day's analysis ahead, so it is ready when the phone opens.
+    try { if (!gone && +parts(Date.now() / 1000, s.tz).hour === 5) await analysis(env, s.lat, s.lon, s.tz, s.name); } catch (_) { }
   }
+}
+
+// ---------- Forecaster's analysis (Google Gemini, free tier): once a day per place, kept in KV ----------
+// Only forecast numbers and the place name go to Google. The key is the GEMINI_API_KEY secret.
+const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+const DAILY_CAP = 60;   // new analyses a day for the whole service, far under the free quota
+
+function okTz(tz) { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch (_) { return false; } }
+
+async function analysis(env, lat, lon, tz, name) {
+  if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return { error: 'bad place' };
+  if (!okTz(tz)) tz = 'Asia/Amman';
+  if (!env.GEMINI_API_KEY) return { error: 'nokey' };
+  const la = Math.round(lat * 10) / 10, lo = Math.round(lon * 10) / 10;
+  const today = parts(Date.now() / 1000, tz).day;
+  const key = `an:${la}:${lo}:${today}`;
+  const have = await env.SUBS.get(key, 'json');
+  if (have) return have;
+  const capKey = 'ancap:' + new Date().toISOString().slice(0, 10);
+  const used = +(await env.SUBS.get(capKey) || 0);
+  if (used >= DAILY_CAP) return { error: 'busy' };
+  await env.SUBS.put(capKey, String(used + 1), { expirationTtl: 172800 });
+  const data = await analysisData(la, lo);
+  const out = await gemini(env, analysisPrompt(data, String(name).slice(0, 60)));
+  const res = { ar: out.ar, en: out.en, day4: data.day4, date: today, at: new Date().toISOString(), model: out.model };
+  await env.SUBS.put(key, JSON.stringify(res), { expirationTtl: 129600 });
+  return res;
+}
+
+async function analysisData(lat, lon) {
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+    '&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,cloud_cover,relative_humidity_2m' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_min,precipitation_sum,precipitation_hours,' +
+    'precipitation_probability_max,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,uv_index_max' +
+    '&forecast_days=5&timezone=auto&wind_speed_unit=kmh';
+  const r = await fetch(u);
+  if (!r.ok) throw new Error('forecast ' + r.status);
+  const o = await r.json();
+  const d = o.daily, h = o.hourly;
+  const days = d.time.map((date, i) => {
+    // Four parts of the day: night, morning, afternoon, evening.
+    const blocks = [[0, 6], [6, 12], [12, 18], [18, 24]].map(([a, b]) => {
+      const idx = h.time.map((t, j) => [t, j]).filter(([t]) => t.startsWith(date) && +t.slice(11, 13) >= a && +t.slice(11, 13) < b).map(x => x[1]);
+      const pick = k => idx.map(j => h[k][j]).filter(v => v != null);
+      const codes = pick('weather_code');
+      return {
+        hours: `${a}-${b}`, temp: pick('temperature_2m').map(Math.round).join('/'),
+        rain_mm: +pick('precipitation').reduce((x, y) => x + y, 0).toFixed(1),
+        worst_code: codes.length ? Math.max(...codes) : null,
+        cloud: Math.round(pick('cloud_cover').reduce((x, y) => x + y, 0) / Math.max(1, idx.length)),
+        gust_max: Math.round(Math.max(0, ...pick('wind_gusts_10m'))),
+        humidity: Math.round(pick('relative_humidity_2m').reduce((x, y) => x + y, 0) / Math.max(1, idx.length)),
+      };
+    });
+    return {
+      date, code: d.weather_code[i], max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], feels_min: d.apparent_temperature_min[i],
+      rain_mm: d.precipitation_sum[i], rain_hours: d.precipitation_hours[i], rain_chance: d.precipitation_probability_max[i],
+      snow_cm: d.snowfall_sum[i], wind_max: d.wind_speed_10m_max[i], gust_max: d.wind_gusts_10m_max[i],
+      wind_from_deg: d.wind_direction_10m_dominant[i], uv: d.uv_index_max[i], parts: blocks,
+    };
+  });
+  // A fourth day only when it brings a strong change.
+  const a = days[2] || {}, b = days[3] || {};
+  const day4 = !!b.date && (Math.abs((b.max ?? 0) - (a.max ?? 0)) >= 6 || (b.rain_mm ?? 0) >= 10 || (b.snow_cm ?? 0) >= 0.5 ||
+    (b.gust_max ?? 0) >= 60 || [95, 96, 99].includes(b.code));
+  return { days: days.slice(0, day4 ? 4 : 3), day4 };
+}
+
+function analysisPrompt(data, name) {
+  const n = data.days.length;
+  return `You are a senior professional meteorologist writing the daily forecast discussion for a weather app in Jordan.
+Place: ${name || 'the chosen place'}. Write about exactly ${n} days: today${n > 1 ? ', tomorrow' : ''}${n > 2 ? ', the day after' : ''}${n > 3 ? ', and a fourth day, included because a strong change is expected on it' : ''}.
+Use only the forecast data below (Open-Meteo, temperatures in °C, rain in mm, wind in km/h, WMO weather codes: 0 clear, 1-3 partly cloudy to overcast, 45/48 fog, 51-57 drizzle, 61-67 rain, 71-77 snow, 80-82 showers, 85-86 snow showers, 95-99 thunderstorms). Do not invent numbers or events.
+For each day write a short paragraph like a TV forecaster: the sky and how it changes through the day, highs and lows, rain or snow (timing, amounts, how likely), wind and gusts, anything notable (fog, frost, dust, heat, cold), and one practical tip. Round numbers. Say how confident the forecast is when it matters.
+Start each day on its own line with its name and a colon (in Arabic: اليوم، غداً، then the weekday name; in English: Today, Tomorrow, then the weekday). Plain text, no markdown, no bullets, no emoji. About 60-90 words per day.
+Return JSON with "ar": the discussion in natural, polished Modern Standard Arabic suited to Jordan, and "en": the same discussion in clear English.
+Data:
+${JSON.stringify(data.days)}`;
+}
+
+async function gemini(env, prompt) {
+  let last = '';
+  for (const model of MODELS) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: { type: 'OBJECT', properties: { ar: { type: 'STRING' }, en: { type: 'STRING' } }, required: ['ar', 'en'] },
+        },
+      }),
+    });
+    if (!r.ok) { last = model + ' ' + r.status; continue; }
+    const o = await r.json();
+    const text = (((o.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
+    try { const j = JSON.parse(text); if (j.ar && j.en) return { ar: String(j.ar), en: String(j.en), model }; } catch (_) { }
+    last = model + ' bad answer';
+  }
+  throw new Error('gemini ' + last);
 }
 
 // ---------- One phone ----------

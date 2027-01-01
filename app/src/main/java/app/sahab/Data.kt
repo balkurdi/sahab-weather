@@ -352,6 +352,10 @@ class Prefs(ctx: Context) {
     var updateNotified: Int
         get() = sp.getInt("updateNotified", 0)
         set(v) = sp.edit().putInt("updateNotified", v).apply()
+    /** The forecaster's analysis last fetched, as the service's JSON, with the place it is for. */
+    var analysis: String
+        get() = sp.getString("analysis", "")!!
+        set(v) = sp.edit().putString("analysis", v).apply()
     var updateJobAt: Long
         get() = sp.getLong("updateJobAt", 0)
         set(v) = sp.edit().putLong("updateJobAt", v).apply()
