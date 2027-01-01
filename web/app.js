@@ -822,7 +822,7 @@ function menuDialog() {
       seg('sWind', 'wind', T.amber, t('تنبيه الرياح القوية والغبار', 'Strong wind and dust alert'), [t('إيقاف', 'Off'), t('تشغيل', 'On')], pushPrefs().wind ? 1 : 0),
       seg('sFog', 'sun', T.green, t('تنبيه ضباب الصباح', 'Morning fog alert'), [t('إيقاف', 'Off'), t('تشغيل', 'On')], pushPrefs().fog ? 1 : 0),
       seg('sMorning', 'sun', T.amber, t('ملخص الصباح', 'Morning summary'), [t('إيقاف', 'Off'), '6:00', '7:00', '8:00'], [0, 6, 7, 8].indexOf(pushPrefs().morning)),
-    ]) + `<p class="foot" id="pushNote"></p>` +
+    ]) + `<p class="foot" id="pushNote"></p><div class="row"><button class="pill" id="pushTest">${esc(t('أرسل إشعار تجربة', 'Send a test notification'))}</button></div>` +
     group(t('المظهر', 'Look'), [seg('sLang', 'ok', T.violet, t('اللغة', 'Language'), ['العربية', 'English'], AR ? 0 : 1)]) +
     group(t('الأماكن والسجلّ', 'Places and history'), [
       nav('mPlaces', 'pin', T.rose, S.places, place),
@@ -862,6 +862,14 @@ function menuDialog() {
       note('busy');
       note(await pushSync(turningOn).catch(() => 'failed'));
     };
+    $('pushTest').onclick = async () => {
+      if (window.Notification && Notification.permission === 'default') await Notification.requestPermission();
+      const st = await pushState();
+      if (st !== 'on') { note(st === 'off' ? 'needone' : st); return; }
+      note('busy');
+      const r = await pushSync(true).catch(() => 'failed');
+      note(r === 'on' ? 'testsent' : r);
+    };
     pick('sRain', i => setPush('rain', i === 1)());
     pick('sPink', i => setPush('pink', i === 1)());
     pick('sMorning', i => setPush('morning', [0, 6, 7, 8][i])());
@@ -898,6 +906,8 @@ function pushNoteText(k) {
     on: t('التنبيهات تعمل على هذا الهاتف.', 'Alerts are on for this phone.'),
     off: t('التنبيهات متوقفة.', 'Alerts are off.'),
     busy: t('لحظة…', 'One moment…'),
+    needone: t('شغّل تنبيهاً واحداً على الأقل أولاً.', 'Turn on at least one alert first.'),
+    testsent: t('أرسلت إشعار تجربة، ويفترض أن يصلك خلال ثوانٍ.', 'A test notification is on its way; it should arrive in seconds.'),
     nopermission: t('لم يظهر سؤال السماح بالإشعارات. أوقف التنبيه ثم شغّله من جديد، واضغط "السماح".', 'The notification question did not show. Turn the alert off and on again, and tap Allow.'),
     failed: t('لم أستطع تشغيل التنبيهات الآن. جرّب مرة أخرى.', 'Couldn’t turn alerts on just now. Try again.'),
     rejected: t('سُجّل هاتفك، لكن خدمة أبل رفضت إشعار التجربة. أخبرني لأصلحه.', 'Your phone is registered, but Apple refused the test notification. Let me know so I can fix it.'),

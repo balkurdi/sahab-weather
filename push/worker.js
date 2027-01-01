@@ -143,8 +143,14 @@ async function checkOne(env, s, maps) {
     if (daily) await dayAlerts(s, f, now, local, where, t, out);
   }
   if (s.pink) await pink(s, maps, now, where, t, out);
+  // One check message after a fix to the service, so its answer from the push service shows in the log.
+  if ((s.checked || 0) < 2) {
+    out.push({ title: t('سحاب', 'Sahab'), body: t('إشعار تجربة: الإشعارات تعمل على هذا الهاتف.', 'Test: notifications work on this phone.'), tag: 'test' });
+    s.checked = 2;
+  }
   for (const msg of out) {
     const r = await send(env, s.sub, msg);
+    if (msg.tag === 'test') await note(env, { at: new Date().toISOString(), what: 'check', host: new URL(s.sub.endpoint).hostname, status: r });
     if (r === 404 || r === 410) return true;
   }
   return false;
