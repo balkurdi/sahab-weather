@@ -115,7 +115,7 @@ async function analysis(env, lat, lon, tz, name) {
   if (!env.GEMINI_API_KEY) return { error: 'nokey' };
   const la = Math.round(lat * 10) / 10, lo = Math.round(lon * 10) / 10;
   const today = parts(Date.now() / 1000, tz).day;
-  const key = `an:${STYLE}:${la}:${lo}:${today}`;
+  const key = STYLE ? `an:${STYLE}:${la}:${lo}:${today}` : `an:${la}:${lo}:${today}`;
   const have = await env.SUBS.get(key, 'json');
   if (have) return have;
   const capKey = 'ancap:' + new Date().toISOString().slice(0, 10);
@@ -170,23 +170,18 @@ async function analysisData(lat, lon) {
   return { days: days.slice(0, day4 ? 4 : 3), day4 };
 }
 
-const STYLE = 'v4';   // a new writing style writes the day's analysis again, once per place
+// The first style, chosen by him again: Modern Standard Arabic, full expert detail. It uses the
+// first style's keys, so today's text from that style is served again where it is still kept.
+const STYLE = '';
 
 function analysisPrompt(data, name) {
   const n = data.days.length;
-  return `You write the daily weather note in a weather app for families in Jordan. Write like a warm, friendly local weather presenter talking to neighbours: someone who knows the weather well but speaks simply.
-Place: ${name || 'the chosen place'}. Write about exactly ${n} days: today${n > 1 ? ', tomorrow' : ''}${n > 2 ? ', the day after' : ''}${n > 3 ? ', and a fourth day, included because a big change is coming that day' : ''}.
-Use only the forecast data below (temperatures in °C, rain in mm, wind in km/h, WMO weather codes: 0 clear, 1-3 partly cloudy to overcast, 45/48 fog, 51-57 drizzle, 61-67 rain, 71-77 snow, 80-82 showers, 85-86 snow showers, 95-99 thunderstorms). Never invent weather that is not in the data.
-How to write:
-- Arabic: write in easy, friendly Jordanian Arabic, the light "white" dialect people use with each other in Amman (for example: الجو بارد، خذ جاكيتك معك؛ الصبح برد والظهر بيدفى شوي؛ بالليل بتنزل الحرارة كثير؛ يوم حلو للمشي؛ انتبهوا عالطرق). Keep it clear for every Arab reader: no heavy slang, no rude words, and spell words normally.
-- English: friendly, natural everyday English, like a local presenter chatting.
-- Give the full detail, told simply: how the sky changes through the day (clear, scattered or thick cloud, fog), the high and the low, how cold or warm it feels (the feels-like temperature when it differs), the wind direction in words (شرقية، غربية...) with its speed and the strongest gusts, the chance of rain or snow with when and how much, humidity when it matters, and how sure the forecast is. Round the numbers.
-- Say how the morning, the afternoon and the evening will feel, what it means for plans (school run, work, going out, a walk, laundry, driving at night), and anything to watch for on the roads or outdoors.
-- End each day with one or two short, friendly tips (what to wear, umbrella, good time for a walk, take care on the roads, keep the heater ready).
-- Warm and light, never dramatic, no exaggeration, no emoji.
-- About 90-130 words per day, in short sentences.
-Start each day on its own line with its name and a colon (Arabic: اليوم، بكرا، then the weekday name; English: Today, Tomorrow, then the weekday). Plain text, no markdown, no bullets.
-Return JSON with "ar": the note in the friendly Jordanian Arabic described above, and "en": the same note in friendly, plain English.
+  return `You are a senior professional meteorologist writing the daily forecast discussion for a weather app in Jordan.
+Place: ${name || 'the chosen place'}. Write about exactly ${n} days: today${n > 1 ? ', tomorrow' : ''}${n > 2 ? ', the day after' : ''}${n > 3 ? ', and a fourth day, included because a strong change is expected on it' : ''}.
+Use only the forecast data below (Open-Meteo, temperatures in °C, rain in mm, wind in km/h, WMO weather codes: 0 clear, 1-3 partly cloudy to overcast, 45/48 fog, 51-57 drizzle, 61-67 rain, 71-77 snow, 80-82 showers, 85-86 snow showers, 95-99 thunderstorms). Do not invent numbers or events.
+For each day write a short paragraph like a TV forecaster: the sky and how it changes through the day, highs and lows, rain or snow (timing, amounts, how likely), wind and gusts, anything notable (fog, frost, dust, heat, cold), and one practical tip. Round numbers. Say how confident the forecast is when it matters.
+Start each day on its own line with its name and a colon (in Arabic: اليوم، غداً، then the weekday name; in English: Today, Tomorrow, then the weekday). Plain text, no markdown, no bullets, no emoji. About 60-90 words per day.
+Return JSON with "ar": the discussion in natural, polished Modern Standard Arabic suited to Jordan, and "en": the same discussion in clear English.
 Data:
 ${JSON.stringify(data.days)}`;
 }
