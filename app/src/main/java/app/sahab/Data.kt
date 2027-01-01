@@ -342,6 +342,20 @@ class Prefs(ctx: Context) {
         get() = sp.getStringSet("dayAlerts", emptySet())!!.toSet()
         set(v) = sp.edit().putStringSet("dayAlerts", v).apply()
 
+    /** When GitHub was last asked for a newer build, and the newest build already offered. */
+    var updateChecked: Long
+        get() = sp.getLong("updateChecked", 0)
+        set(v) = sp.edit().putLong("updateChecked", v).apply()
+    var updateAsked: Int
+        get() = sp.getInt("updateAsked", 0)
+        set(v) = sp.edit().putInt("updateAsked", v).apply()
+    var updateNotified: Int
+        get() = sp.getInt("updateNotified", 0)
+        set(v) = sp.edit().putInt("updateNotified", v).apply()
+    var updateJobAt: Long
+        get() = sp.getLong("updateJobAt", 0)
+        set(v) = sp.edit().putLong("updateJobAt", v).apply()
+
     var lastAlert: Long
         get() = sp.getLong("lastAlert", 0)
         set(v) = sp.edit().putLong("lastAlert", v).apply()

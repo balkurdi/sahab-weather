@@ -26,6 +26,11 @@ export default {
     const path = new URL(req.url).pathname;
     try {
       if (req.method === 'GET' && path === '/vapid') return json({ key: (await vapid(env)).pub });
+      // What happened lately, for checking: times, push service hosts and answers only.
+      if (req.method === 'GET' && path === '/status') {
+        const list = await env.SUBS.list({ prefix: 'sub:' });
+        return json({ phones: list.keys.length, log: (await env.SUBS.get('log', 'json')) || [] });
+      }
       if (req.method !== 'POST') return json({ error: 'not found' }, 404);
       const body = await req.json();
       const sub = body.sub || {};
@@ -49,11 +54,13 @@ export default {
         // A new place starts the pink band afresh.
         if (moved || !s.pink) { s.pinkAt = 0; s.pinkSoon = 0; s.pinkBuilt = ''; }
         await env.SUBS.put(key, JSON.stringify(s));
+        let sent = 0;
         if (body.test) {
           const ar = s.lang === 'ar';
-          await send(env, s.sub, { title: ar ? 'سحاب' : 'Sahab', body: ar ? 'الإشعارات تعمل على هذا الهاتف.' : 'Notifications work on this phone.', tag: 'test' });
+          sent = await send(env, s.sub, { title: ar ? 'سحاب' : 'Sahab', body: ar ? 'الإشعارات تعمل على هذا الهاتف.' : 'Notifications work on this phone.', tag: 'test' });
         }
-        return json({ ok: true });
+        await note(env, { at: new Date().toISOString(), what: 'subscribe', host: new URL(sub.endpoint).hostname, test: !!body.test, sent });
+        return json({ ok: true, sent });
       }
       return json({ error: 'not found' }, 404);
     } catch (e) {
@@ -362,5 +369,15 @@ async function send(env, sub, msg) {
     },
     body: await encrypt(sub, JSON.stringify({ ...msg, url: SITE })),
   });
+  if (r.status >= 300) await note(env, { at: new Date().toISOString(), what: 'send ' + (msg.tag || ''), host: u.hostname, status: r.status, reason: (await r.text().catch(() => '')).slice(0, 200) });
   return r.status;
+}
+
+// A short log of the last 20 events, kept in KV; it holds no push addresses or places.
+async function note(env, e) {
+  try {
+    const log = (await env.SUBS.get('log', 'json')) || [];
+    log.unshift(e);
+    await env.SUBS.put('log', JSON.stringify(log.slice(0, 20)));
+  } catch (_) { }
 }

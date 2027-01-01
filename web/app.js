@@ -852,10 +852,12 @@ function menuDialog() {
       const was = pushPrefs();
       const want = { ...was, [field]: value };
       const turningOn = pushAny(want) && !pushAny(was);
+      // The iPhone shows its permission question only straight from a tap, before anything else waits,
+      // so it is asked first, while the tap still counts.
+      const asked = (pushAny(want) && window.Notification && Notification.permission === 'default') ? Notification.requestPermission() : null;
+      if (asked) await asked;
       const st = await pushState();
-      if (st === 'unavailable' || st === 'home') { note(st); return; }
-      // The phone asks for permission only from a tap, so this comes first.
-      if (turningOn && window.Notification && Notification.permission === 'default') await Notification.requestPermission();
+      if (st === 'unavailable' || st === 'home' || st === 'blocked') { note(st); return; }
       store.set('push', want);
       note('busy');
       note(await pushSync(turningOn).catch(() => 'failed'));
@@ -896,7 +898,9 @@ function pushNoteText(k) {
     on: t('التنبيهات تعمل على هذا الهاتف.', 'Alerts are on for this phone.'),
     off: t('التنبيهات متوقفة.', 'Alerts are off.'),
     busy: t('لحظة…', 'One moment…'),
+    nopermission: t('لم يظهر سؤال السماح بالإشعارات. أوقف التنبيه ثم شغّله من جديد، واضغط "السماح".', 'The notification question did not show. Turn the alert off and on again, and tap Allow.'),
     failed: t('لم أستطع تشغيل التنبيهات الآن. جرّب مرة أخرى.', 'Couldn’t turn alerts on just now. Try again.'),
+    rejected: t('سُجّل هاتفك، لكن خدمة أبل رفضت إشعار التجربة. أخبرني لأصلحه.', 'Your phone is registered, but Apple refused the test notification. Let me know so I can fix it.'),
   }[k] || '';
 }
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
@@ -912,7 +916,7 @@ async function pushSync(test) {
     store.set('pushSent', null);
     return 'off';
   }
-  if (Notification.permission !== 'granted') return Notification.permission === 'denied' ? 'blocked' : 'off';
+  if (Notification.permission !== 'granted') return Notification.permission === 'denied' ? 'blocked' : 'nopermission';
   if (!sub) {
     const key = (await (await fetch(url + '/vapid')).json()).key;
     sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(key) });
@@ -921,6 +925,8 @@ async function pushSync(test) {
   const info = { lat: p.lat, lon: p.lon, name: pname(p), lang: LANG, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, fahr: FAHR, res: RES, ...pr };
   const r = await post('/subscribe', { sub: sub.toJSON(), ...info, test: !!test });
   if (!r.ok) return 'failed';
+  const res = await r.json().catch(() => ({}));
+  if (test && res.sent && res.sent >= 300) return 'rejected';
   store.set('pushSent', JSON.stringify(info));
   return 'on';
 }

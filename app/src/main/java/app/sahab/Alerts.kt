@@ -81,6 +81,7 @@ object Alerts {
         try { pink(ctx, prefs, place) } catch (_: Exception) {}
         drop(ctx, prefs, place, f)
         try { dayAlerts(ctx, prefs, place, f) } catch (_: Exception) {}
+        newVersion(ctx, prefs)
         if (!prefs.alerts) return
         val now = System.currentTimeMillis() / 1000
         val ahead = f.quartersAhead(now).take(5)
@@ -113,6 +114,26 @@ object Alerts {
                 "Tomorrow's high is ${Fmt.temp(tomorrow.max)} after ${Fmt.temp(today.max)} today, $by degrees colder. Low ${Fmt.temp(tomorrow.min)}."),
             10, "drop", L.t("هبوط الحرارة", "Temperature drop"))
         prefs.lastDrop = day
+    }
+
+    /** Twice a day at most: a notification when a newer build of Sahab is on GitHub, once for each build. */
+    private fun newVersion(ctx: Context, prefs: Prefs) {
+        if (System.currentTimeMillis() - prefs.updateJobAt < 12 * 3600_000L) return
+        val n = Update.latest()
+        if (n == 0) return
+        prefs.updateJobAt = System.currentTimeMillis()
+        if (n <= Update.current(ctx) || n <= prefs.updateNotified) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("update", L.t("تحديثات سحاب", "Sahab updates"), NotificationManager.IMPORTANCE_DEFAULT))
+        val pi = PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java).putExtra("update", true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val body = L.t("النسخة رقم $n متوفرة. اضغط للتحديث.", "Build $n is ready. Tap to update.")
+        nm.notify(16, Notification.Builder(ctx, "update").setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(L.t("نسخة جديدة من سحاب", "A new version of Sahab")).setContentText(body)
+            .setContentIntent(pi).setAutoCancel(true).build())
+        prefs.updateNotified = n
     }
 
     private fun dayKey(t: Long, tz: java.util.TimeZone): Int {

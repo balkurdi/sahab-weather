@@ -1,6 +1,6 @@
 // Sahab's offline helper: keeps the page's own files and fonts on the phone, so the page opens
 // at once and without internet. Weather, radar and map tiles always come from the network.
-const CACHE = 'sahab-v6';
+const CACHE = 'sahab-v7';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'i18n.js', 'lib/leaflet.js', 'lib/leaflet.css',
   'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const FONTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];

@@ -89,6 +89,7 @@ class MainActivity : Activity() {
         if (!prefs.askedPerms) askPermissions() else refresh(false)
         Alerts.schedule(this)
         if (b == null) Counter.hit(this)
+        if (intent?.getBooleanExtra("update", false) == true) Update.check(this, true) else Update.check(this)
     }
 
     override fun onResume() {
@@ -899,6 +900,7 @@ class MainActivity : Activity() {
         ))
         group(L.t("المزيد", "More"), listOf(
             nav("sun", amber, L.t("مفتاح خريطة CARTO", "CARTO map key"), if (prefs.cartoKey.isEmpty()) L.t("اختياري", "optional") else "✓") { cartoDialog() },
+            nav("share", teal, L.t("البحث عن نسخة جديدة", "Check for a new version"), L.t("رقم ", "build ") + Update.current(this)) { Update.check(this, true) },
             nav("ok", violet, L.t("حول سحاب والمصادر", "About Sahab and sources"), "") { about() },
         ))
         d.setContentView(sc)

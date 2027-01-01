@@ -85,7 +85,7 @@ class VideoRecorder(private val file: File, val width: Int, val height: Int) {
     }
 }
 
-/** Lets the share sheet read the finished video from this app's cache, and nothing else. */
+/** Lets the share sheet read the finished video, and the installer the downloaded update, from this app's cache. */
 class ShareProvider : ContentProvider() {
     override fun onCreate() = true
 
@@ -101,7 +101,8 @@ class ShareProvider : ContentProvider() {
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
-    override fun getType(uri: Uri): String = "video/mp4"
+    override fun getType(uri: Uri): String =
+        if (uri.lastPathSegment?.endsWith(".apk") == true) "application/vnd.android.package-archive" else "video/mp4"
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor? {
         val f = file(uri) ?: return null
