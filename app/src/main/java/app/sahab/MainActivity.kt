@@ -243,29 +243,6 @@ class MainActivity : Activity() {
         weekCard.setOnClickListener { setTop(true) }
         col.addCard(top2)
 
-        // The map, right under the weather now. A tap opens it full screen.
-        mapCard = card(null)
-        mapCard.setPadding(s2, s2, s2, s2)
-        mapPanel = MapPanel(this, true)
-        mapPanel.onOpen = { MapActivity.open(this) }
-        mapCard.addView(mapPanel, LinearLayout.LayoutParams(-1, -2))
-        mapCard.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or, _ ->
-            if (r - l != or - ol) {
-                val w = v.width - v.paddingLeft - v.paddingRight
-                v.post { mapPanel.setMapHeight((w / 1.618f).roundToInt()) }
-            }
-        }
-        col.addCard(mapCard)
-
-        // What to wear, umbrella and sunscreen.
-        adviceCard = card(L.t("نصائح اليوم", "Today's advice"))
-        adviceBox = LinearLayout(this)
-        adviceBox.orientation = LinearLayout.HORIZONTAL
-        adviceBox.gravity = Gravity.CENTER_VERTICAL
-        adviceCard.addView(adviceBox)
-        adviceCard.setOnClickListener { tipsDialog() }
-        col.addCard(adviceCard)
-
         // The forecaster's analysis for today and the next two days, in Arabic or English.
         anCard = card(null)
         val anHead = LinearLayout(this)
@@ -288,6 +265,29 @@ class MainActivity : Activity() {
         anCard.addView(anNote)
         anCard.visibility = View.GONE
         col.addCard(anCard)
+
+        // The map, right under the weather now. A tap opens it full screen.
+        mapCard = card(null)
+        mapCard.setPadding(s2, s2, s2, s2)
+        mapPanel = MapPanel(this, true)
+        mapPanel.onOpen = { MapActivity.open(this) }
+        mapCard.addView(mapPanel, LinearLayout.LayoutParams(-1, -2))
+        mapCard.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or, _ ->
+            if (r - l != or - ol) {
+                val w = v.width - v.paddingLeft - v.paddingRight
+                v.post { mapPanel.setMapHeight((w / 1.618f).roundToInt()) }
+            }
+        }
+        col.addCard(mapCard)
+
+        // What to wear, umbrella and sunscreen.
+        adviceCard = card(L.t("نصائح اليوم", "Today's advice"))
+        adviceBox = LinearLayout(this)
+        adviceBox.orientation = LinearLayout.HORIZONTAL
+        adviceBox.gravity = Gravity.CENTER_VERTICAL
+        adviceCard.addView(adviceBox)
+        adviceCard.setOnClickListener { tipsDialog() }
+        col.addCard(adviceCard)
 
         // Next two hours.
         val soon = card(L.t("الساعتان القادمتان", "Next two hours"))
