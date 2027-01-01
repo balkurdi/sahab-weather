@@ -622,6 +622,7 @@ class MainActivity : Activity() {
     // ---------- Forecaster's analysis: from the push service, once a day per place ----------
 
     private var anLoading = false
+    private var anFetched = 0L
 
     private fun drawAnalysis() {
         val o = anJson ?: return
@@ -652,8 +653,9 @@ class MainActivity : Activity() {
         if (kept != null && kept.optString("place") == placeKey) {
             anEn = anJson?.let { anEn } ?: L.en
             anJson = kept; drawAnalysis()
-            if (kept.optString("date") == day) return
         } else if (anJson == null) anEn = L.en
+        // The service keeps the day's text, so asking again is free and brings any new wording.
+        if (kept != null && kept.optString("date") == day && System.currentTimeMillis() - anFetched < 30 * 60_000) return
         if (anLoading) return
         anLoading = true
         val name = prefs.place().name
@@ -667,7 +669,7 @@ class MainActivity : Activity() {
                     val o = org.json.JSONObject(String(Net.get("$base/analysis?$q", 60000)))
                     if (o.optString("ar").isNotEmpty() && o.optString("en").isNotEmpty()) {
                         o.put("place", placeKey)
-                        ui.post { prefs.analysis = o.toString(); anJson = o; drawAnalysis() }
+                        ui.post { prefs.analysis = o.toString(); anJson = o; anFetched = System.currentTimeMillis(); drawAnalysis() }
                     }
                 }
             } catch (_: Exception) { }

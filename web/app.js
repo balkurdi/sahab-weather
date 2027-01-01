@@ -977,8 +977,9 @@ async function loadAnalysis(p, tz) {
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
   const key = 'an:' + f4(p.lat) + f4(p.lon);
   const kept = store.get(key, null);
-  if (kept && kept.date === day) { anData = kept; drawAnalysis(); return; }
+  // Show the saved copy at once, then ask the service, which keeps the day's text, in case it changed.
   if (kept) { anData = kept; drawAnalysis(); }
+  void day;
   try {
     const q = new URLSearchParams({ lat: p.lat, lon: p.lon, tz, name: pname(p) });
     const r = await fetch(base + '/analysis?' + q);
