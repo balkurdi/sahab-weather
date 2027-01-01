@@ -238,12 +238,13 @@ async function refresh() {
   try {
     fc = await fetchForecast(p);
     store.set('fc:' + f4(p.lat) + f4(p.lon), fc);
-    loadAnalysis(p, fc.tz || 'Asia/Amman');
     logCheck(p0, p, fc);
   } catch (e) {
     fc = store.get('fc:' + f4(p.lat) + f4(p.lon), null);
     if (!fc) { $('updated').textContent = S.loadFailed; return; }
   }
+  // The analysis comes from its own service, so it shows even when the forecast could not be renewed.
+  loadAnalysis(p, fc.tz || 'Asia/Amman');
   render();
 }
 
